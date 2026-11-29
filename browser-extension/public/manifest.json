@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cipherbook 自动填充",
   "description": "连接自托管 Cipherbook VPS，在用户确认后填充登录账号、密码和 TOTP。",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minimum_chrome_version": "123",
   "permissions": [
     "activeTab",

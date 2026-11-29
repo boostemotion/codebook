@@ -18,6 +18,9 @@ let activeOrigin = "";
 let query = "";
 let candidates: CredentialSummary[] = [];
 let notice = "";
+let candidateList: HTMLElement | null = null;
+let vaultContent: HTMLElement | null = null;
+let searchGeneration = 0;
 
 void render(true);
 
@@ -50,6 +53,9 @@ async function render(refreshVault = false): Promise<void> {
 }
 
 function paint(): void {
+  searchGeneration += 1;
+  candidateList = null;
+  vaultContent = null;
   if (!snapshot) {
     app.replaceChildren(loadingShell());
     return;
@@ -130,6 +136,7 @@ function paintLocked(): void {
 
 function paintVault(): void {
   const shell = baseShell("Cipherbook", `${snapshot?.itemCount ?? 0} 个账号`);
+  vaultContent = shell.content;
   const search = element("label", "search-field");
   search.innerHTML = searchMark();
   const input = document.createElement("input");
@@ -151,6 +158,27 @@ function paintVault(): void {
   }
 
   const list = element("div", "credential-list");
+  candidateList = list;
+  paintCandidates();
+  shell.content.append(list);
+  paintNotice(shell.content);
+
+  shell.footer.replaceChildren(
+    textButton("设置", () => void chrome.runtime.openOptionsPage()),
+    textButton("锁定", async () => {
+      await request({ type: "lock" });
+      await render(true);
+    }),
+  );
+  app.replaceChildren(shell.root);
+}
+
+function paintCandidates(): void {
+  const list = candidateList;
+  if (!list) {
+    return;
+  }
+  list.replaceChildren();
   if (candidates.length === 0) {
     const empty = element("div", "empty-state");
     const title = element("strong", "", "当前网站没有匹配项");
@@ -166,17 +194,6 @@ function paintVault(): void {
       list.append(candidateRow(candidate));
     }
   }
-  shell.content.append(list);
-  paintNotice(shell.content);
-
-  shell.footer.replaceChildren(
-    textButton("设置", () => void chrome.runtime.openOptionsPage()),
-    textButton("锁定", async () => {
-      await request({ type: "lock" });
-      await render(true);
-    }),
-  );
-  app.replaceChildren(shell.root);
 }
 
 function candidateRow(candidate: CredentialSummary): HTMLElement {
@@ -220,23 +237,38 @@ function candidateRow(candidate: CredentialSummary): HTMLElement {
 }
 
 async function refreshCandidates(): Promise<void> {
+  const requestGeneration = ++searchGeneration;
   if (!snapshot?.unlocked || !activeOrigin) {
     candidates = [];
-    paint();
+    notice = "";
+    paintCandidates();
+    if (vaultContent) {
+      paintNotice(vaultContent);
+    }
     return;
   }
   try {
-    candidates = await request<CredentialSummary[]>({
+    const updated = await request<CredentialSummary[]>({
       type: "listCredentials",
       origin: activeOrigin,
       query,
     });
+    if (requestGeneration !== searchGeneration) {
+      return;
+    }
+    candidates = updated;
     notice = "";
   } catch (error) {
+    if (requestGeneration !== searchGeneration) {
+      return;
+    }
     candidates = [];
     notice = messageOf(error);
   }
-  paint();
+  paintCandidates();
+  if (vaultContent) {
+    paintNotice(vaultContent);
+  }
 }
 
 async function openPasskeyUnlock(): Promise<void> {
@@ -269,11 +301,11 @@ function baseShell(status: string, meta: string): {
 }
 
 function paintNotice(parent: HTMLElement): void {
+  const existing = parent.querySelector(".notice");
+  existing?.remove();
   if (!notice) {
     return;
   }
-  const existing = parent.querySelector(".notice");
-  existing?.remove();
   parent.append(messageBlock(notice, "notice"));
 }
 

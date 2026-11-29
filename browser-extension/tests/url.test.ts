@@ -45,6 +45,36 @@ describe("origin matching", () => {
       .toBe(false);
   });
 
+  it("keeps separately hosted control panels isolated", () => {
+    const xuiOrigin = "https://xui.example.net:8443";
+    const secondPanelOrigin = "https://sgxui.example.net";
+
+    expect(
+      itemMatchesOrigin(
+        "https://xui.example.net:8443/my_panel_x9/",
+        xuiOrigin,
+      ),
+    ).toBe(true);
+    expect(
+      itemMatchesOrigin(
+        "https://xui.example.net:8443/my_panel_x9/",
+        secondPanelOrigin,
+      ),
+    ).toBe(false);
+    expect(
+      itemMatchesOrigin(
+        "https://sgxui.example.net/80ab17f40505/",
+        xuiOrigin,
+      ),
+    ).toBe(false);
+    expect(
+      itemMatchesOrigin(
+        "https://sgxui.example.net/80ab17f40505/",
+        secondPanelOrigin,
+      ),
+    ).toBe(true);
+  });
+
   it("only exposes fill candidates on HTTPS or loopback HTTP", () => {
     expect(isFillableOrigin("https://example.com")).toBe(true);
     expect(isFillableOrigin("http://localhost:3000")).toBe(true);
