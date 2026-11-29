@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:uuid/uuid.dart';
 
 import '../models/bitwarden_bridge_models.dart';
+import '../models/remote_sync_models.dart';
 import '../models/vault_models.dart';
 import '../services/bitwarden_interchange_service.dart';
 import '../services/clipboard_service.dart';
@@ -17,6 +18,8 @@ import '../services/lan_pairing_store.dart';
 import '../services/lan_sync_service.dart';
 import '../services/password_generator_service.dart';
 import '../services/quick_unlock_preference_store.dart';
+import '../services/remote_sync_crypto_service.dart';
+import '../services/remote_sync_service.dart';
 import '../services/totp_service.dart';
 import '../services/vault_repository.dart';
 import 'import_plan.dart';
@@ -46,6 +49,7 @@ class VaultController extends ChangeNotifier {
     LanSyncService? lanSyncService,
     LanPairingStore? pairingStore,
     QuickUnlockPreferenceStore? quickUnlockPreferenceStore,
+    RemoteSyncService? remoteSyncService,
     Duration autoLockDuration = const Duration(minutes: 2),
   }) : _repository = repository,
        _cryptoService = cryptoService,
@@ -60,6 +64,7 @@ class VaultController extends ChangeNotifier {
            lanSyncService ?? LanSyncService(pairingStore: pairingStore),
        _quickUnlockPreferenceStore =
            quickUnlockPreferenceStore ?? MemoryQuickUnlockPreferenceStore(),
+       _remoteSyncService = remoteSyncService,
        _autoLockDuration = autoLockDuration,
        _autoLockPreset = _presetForDuration(autoLockDuration);
 
@@ -73,6 +78,7 @@ class VaultController extends ChangeNotifier {
   final LanPairingStore _pairingStore;
   final LanSyncService _lanSyncService;
   final QuickUnlockPreferenceStore _quickUnlockPreferenceStore;
+  final RemoteSyncService? _remoteSyncService;
   Duration _autoLockDuration;
   AutoLockPreset? _autoLockPreset;
   final Uuid _uuid = const Uuid();
@@ -95,13 +101,21 @@ class VaultController extends ChangeNotifier {
   Uint8List? _sessionKek;
   Timer? _autoLockTimer;
   Timer? _lanAutoSyncTimer;
+  Timer? _remoteAutoSyncTimer;
   bool _lanAutoSyncInFlight = false;
+  bool _remoteSyncInFlight = false;
   bool _lanAutoHostSuppressed = false;
   Future<void> _mutationTail = Future<void>.value();
   LanSyncHost? _lanSyncHost;
   List<LanSyncPeer> _lanSyncPeers = const [];
   int _lanSyncCompletionRevision = 0;
   String? _lanSyncCompletionMessage;
+  RemoteSyncAccount? _remoteSyncAccount;
+  RemoteSyncKeyMaterial? _remoteSyncKeyMaterial;
+  RemoteSyncResult? _remoteSyncLastResult;
+  String? _remoteSyncError;
+  int _remoteSyncCompletionRevision = 0;
+  String? _remoteSyncCompletionMessage;
 
   bool get busy => _busy;
   bool get hasVault => _hasVault;
@@ -126,6 +140,18 @@ class VaultController extends ChangeNotifier {
   List<LanSyncPeer> get lanSyncPeers => List.unmodifiable(_lanSyncPeers);
   int get lanSyncCompletionRevision => _lanSyncCompletionRevision;
   String? get lanSyncCompletionMessage => _lanSyncCompletionMessage;
+  RemoteSyncAccount? get remoteSyncAccount => _remoteSyncAccount;
+  RemoteSyncResult? get remoteSyncLastResult => _remoteSyncLastResult;
+  String? get remoteSyncError => _remoteSyncError;
+  int get remoteSyncCompletionRevision => _remoteSyncCompletionRevision;
+  String? get remoteSyncCompletionMessage => _remoteSyncCompletionMessage;
+  bool get remoteSyncConfigured => _remoteSyncAccount != null;
+  bool get remoteSyncReady =>
+      _remoteSyncAccount != null &&
+      _remoteSyncKeyMaterial != null &&
+      !_remoteSyncKeyMaterial!.isCleared;
+  bool get remoteSyncAutoSyncEnabled =>
+      _remoteSyncAccount?.autoSyncEnabled ?? false;
 
   void setAutoLockPreset(AutoLockPreset preset) {
     if (_autoLockPreset == preset && _autoLockDuration == preset.duration) {
@@ -328,6 +354,7 @@ class VaultController extends ChangeNotifier {
       _dataEncryptionKey = session.dataEncryptionKey;
       _sessionKek = session.keyEncryptionKey;
       _isUnlocked = true;
+      await _restoreRemoteSession();
       _restartAutoLockTimer();
       _scheduleLanAutoSync();
       _message = '已通过快速解锁打开密码库。';
@@ -820,6 +847,171 @@ class VaultController extends ChangeNotifier {
     _lanSyncCompletionRevision++;
   }
 
+  Future<VaultOperationResult> configureRemoteSync({
+    required Uri baseUri,
+    required String bootstrapToken,
+    required String password,
+    required String displayName,
+    required String deviceName,
+  }) {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final generation = _sessionGeneration;
+      final tokenKey = _requireSessionKek();
+      final unlocked = await remoteSyncService.createAccount(
+        baseUri: baseUri,
+        bootstrapToken: bootstrapToken,
+        password: password,
+        displayName: displayName,
+        deviceName: deviceName,
+        tokenWrappingKey: tokenKey,
+      );
+      _ensureSessionCurrent(generation);
+      _adoptRemoteSession(unlocked);
+      final result = await _syncRemoteNow(generation: generation);
+      _message = result.uploaded ? 'VPS 同步已配置，当前密码库已上传。' : 'VPS 同步已配置。';
+    }, setRemoteError: true);
+  }
+
+  Future<VaultOperationResult> pairRemoteSync({
+    required Uri baseUri,
+    required String pairingCode,
+    required String password,
+    required String deviceName,
+  }) {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final generation = _sessionGeneration;
+      final tokenKey = _requireSessionKek();
+      late final RemoteSyncUnlockedAccount unlocked;
+      try {
+        unlocked = await remoteSyncService.pairAccount(
+          baseUri: baseUri,
+          pairingCode: pairingCode,
+          password: password,
+          deviceName: deviceName,
+          tokenWrappingKey: tokenKey,
+        );
+      } catch (_) {
+        final claimedAccount = await remoteSyncService.loadAccount(tokenKey);
+        if (claimedAccount != null) {
+          _clearRemoteKeyMaterial();
+          _remoteSyncAccount = claimedAccount;
+        }
+        rethrow;
+      }
+      _ensureSessionCurrent(generation);
+      _adoptRemoteSession(unlocked);
+      final result = await _syncRemoteNow(generation: generation);
+      _message = result.localUpdated
+          ? 'VPS 配对成功，远程密码库已合并到本机。'
+          : 'VPS 配对成功，当前密码库已是最新。';
+    }, setRemoteError: true);
+  }
+
+  Future<VaultOperationResult> unlockRemoteSync(String password) {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      var account = _remoteSyncAccount;
+      if (account == null) {
+        throw StateError('尚未配置 VPS 远程同步。');
+      }
+      final generation = _sessionGeneration;
+      final tokenKey = _requireSessionKek();
+      account = await remoteSyncService.refreshKeyEnvelope(
+        account: account,
+        tokenWrappingKey: tokenKey,
+      );
+      _ensureSessionCurrent(generation);
+      _remoteSyncAccount = account;
+      final keyMaterial = await remoteSyncService.unlockAccount(
+        account: account,
+        password: password,
+      );
+      _ensureSessionCurrent(generation);
+      final updated = await remoteSyncService.cacheKeyMaterial(
+        account: account,
+        keyMaterial: keyMaterial,
+        tokenWrappingKey: tokenKey,
+      );
+      _ensureSessionCurrent(generation);
+      _replaceRemoteKeyMaterial(keyMaterial);
+      _remoteSyncAccount = updated;
+      _remoteSyncError = null;
+      _scheduleRemoteAutoSync();
+      _message = 'VPS 同步密钥已解锁。';
+    }, setRemoteError: true);
+  }
+
+  Future<VaultOperationResult> syncRemote() {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final generation = _sessionGeneration;
+      final result = await _syncRemoteNow(generation: generation);
+      _message = _remoteSyncMessage(result);
+    }, setRemoteError: true);
+  }
+
+  Future<VaultOperationResult> setRemoteSyncAutoSyncEnabled(bool enabled) {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final account = _remoteSyncAccount;
+      if (account == null) {
+        throw StateError('尚未配置 VPS 远程同步。');
+      }
+      final generation = _sessionGeneration;
+      final updated = await remoteSyncService.saveAccount(
+        account.copyWith(autoSyncEnabled: enabled),
+        _requireSessionKek(),
+      );
+      _ensureSessionCurrent(generation);
+      _remoteSyncAccount = updated;
+      if (enabled) {
+        _scheduleRemoteAutoSync();
+        unawaited(_runRemoteAutoSync());
+      } else {
+        _remoteAutoSyncTimer?.cancel();
+        _remoteAutoSyncTimer = null;
+      }
+      _message = enabled ? '已开启 VPS 自动同步。' : '已关闭 VPS 自动同步。';
+    }, setRemoteError: true);
+  }
+
+  Future<RemoteSyncPairing?> createRemotePairingCode() {
+    return _runWithResult(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final account = _requireRemoteAccount();
+      return remoteSyncService.createPairingCode(account);
+    });
+  }
+
+  Future<List<RemoteSyncDevice>?> listRemoteDevices() {
+    return _runWithResult(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final account = _requireRemoteAccount();
+      return remoteSyncService.listDevices(account);
+    });
+  }
+
+  Future<VaultOperationResult> revokeRemoteDevice(String deviceId) {
+    return _runOperation(() async {
+      _ensureUnlocked();
+      final remoteSyncService = _requireRemoteSyncService();
+      final account = _requireRemoteAccount();
+      await remoteSyncService.revokeDevice(
+        account: account,
+        deviceId: deviceId,
+      );
+      _message = '已撤销远程同步设备。';
+    }, setRemoteError: true);
+  }
+
   Future<void> _receiveLanMerge(Uint8List bytes) async {
     final generation = _sessionGeneration;
     final operation = _mutationTail.then((_) async {
@@ -882,6 +1074,7 @@ class VaultController extends ChangeNotifier {
         _dataEncryptionKey = plan.importedSession.dataEncryptionKey;
         _sessionKek = plan.importedSession.keyEncryptionKey;
         _isUnlocked = true;
+        await _restoreRemoteSession();
         _restartAutoLockTimer();
         _scheduleLanAutoSync();
         await _syncQuickUnlockCache();
@@ -1294,6 +1487,42 @@ class VaultController extends ChangeNotifier {
       _lanSyncHost?.updateAuthorizationKey(_sessionKek!);
       _vaultData = session.vaultData;
       _isUnlocked = true;
+      var remoteRotated = false;
+      final remoteService = _remoteSyncService;
+      final remoteAccount = _remoteSyncAccount;
+      final clearRemoteCacheError =
+          remoteService == null || remoteAccount == null;
+      if (remoteService != null && remoteAccount != null) {
+        var remoteKeyMaterial = _remoteSyncKeyMaterial;
+        if (remoteKeyMaterial == null || remoteKeyMaterial.isCleared) {
+          try {
+            remoteKeyMaterial = await remoteService.unlockAccount(
+              account: remoteAccount,
+              password: oldPassword,
+            );
+            _ensureSessionCurrent(sessionGeneration);
+            _replaceRemoteKeyMaterial(remoteKeyMaterial);
+          } on Object catch (error) {
+            _remoteSyncError = '本地主密码已更新，但 VPS 同步密钥未能打开：$error';
+            remoteKeyMaterial = null;
+          }
+        }
+        if (remoteKeyMaterial != null && !remoteKeyMaterial.isCleared) {
+          remoteRotated = await _rotateRemoteEnvelopeForPasswordChange(
+            remoteAccount: remoteAccount,
+            keyMaterial: remoteKeyMaterial,
+            newPassword: newPassword,
+            tokenKey: _sessionKek!,
+            generation: sessionGeneration,
+          );
+          if (remoteRotated) {
+            _remoteSyncError = null;
+          }
+        }
+      }
+      await _rewrapRemoteKeyCacheForCurrentSession(
+        clearError: clearRemoteCacheError || remoteRotated,
+      );
       await _syncQuickUnlockCache();
       _ensureSessionCurrent(sessionGeneration);
       _restartAutoLockTimer();
@@ -1396,6 +1625,7 @@ class VaultController extends ChangeNotifier {
     _vaultData = VaultData.empty();
     _dataEncryptionKey = null;
     _sessionKek = null;
+    _clearRemoteSession();
     _message = '密码库已锁定。';
     await _clipboardService.clearIfOwned();
     _notifyListeners();
@@ -1426,6 +1656,7 @@ class VaultController extends ChangeNotifier {
     _dataEncryptionKey = session.dataEncryptionKey;
     _sessionKek = session.keyEncryptionKey;
     _isUnlocked = true;
+    await _restoreRemoteSession();
     _restartAutoLockTimer();
     _scheduleLanAutoSync();
   }
@@ -1488,6 +1719,270 @@ class VaultController extends ChangeNotifier {
       unsupportedItems: parsed.unsupportedItems,
       warnings: parsed.warnings,
     );
+  }
+
+  Future<void> _restoreRemoteSession() async {
+    final remoteSyncService = _remoteSyncService;
+    if (remoteSyncService == null) {
+      return;
+    }
+    final tokenKey = _sessionKek;
+    if (tokenKey == null || _disposed) {
+      return;
+    }
+    try {
+      final account = await remoteSyncService.loadAccount(tokenKey);
+      if (_disposed || !_isUnlocked || _sessionKek == null) {
+        return;
+      }
+      _clearRemoteKeyMaterial();
+      _remoteSyncAccount = account;
+      _remoteSyncError = null;
+      if (account == null) {
+        _remoteAutoSyncTimer?.cancel();
+        _remoteAutoSyncTimer = null;
+        return;
+      }
+      try {
+        final cached = await remoteSyncService.unlockCachedKeyMaterial(
+          account: account,
+          tokenWrappingKey: tokenKey,
+        );
+        if (_disposed || !_isUnlocked || _sessionKek == null) {
+          cached?.clear();
+          return;
+        }
+        if (cached != null) {
+          _replaceRemoteKeyMaterial(cached);
+        }
+      } on Object catch (error) {
+        _remoteSyncError = '本机 VPS 同步密钥缓存不可用：$error';
+      }
+      _scheduleRemoteAutoSync();
+      _notifyListeners();
+    } on Object catch (error) {
+      _clearRemoteSession();
+      _remoteSyncError = '无法读取本机 VPS 同步状态：$error';
+      _notifyListeners();
+    }
+  }
+
+  void _adoptRemoteSession(RemoteSyncUnlockedAccount unlocked) {
+    _replaceRemoteKeyMaterial(unlocked.keyMaterial);
+    _remoteSyncAccount = unlocked.account;
+    _remoteSyncLastResult = null;
+    _remoteSyncError = null;
+    _scheduleRemoteAutoSync();
+  }
+
+  void _replaceRemoteKeyMaterial(RemoteSyncKeyMaterial next) {
+    final previous = _remoteSyncKeyMaterial;
+    if (previous != null && !identical(previous, next)) {
+      previous.clear();
+    }
+    _remoteSyncKeyMaterial = next;
+  }
+
+  void _clearRemoteKeyMaterial() {
+    _remoteSyncKeyMaterial?.clear();
+    _remoteSyncKeyMaterial = null;
+    _remoteAutoSyncTimer?.cancel();
+    _remoteAutoSyncTimer = null;
+    _remoteSyncInFlight = false;
+  }
+
+  void _clearRemoteSession() {
+    _clearRemoteKeyMaterial();
+    _remoteSyncAccount = null;
+    _remoteSyncLastResult = null;
+  }
+
+  RemoteSyncAccount _requireRemoteAccount() {
+    final account = _remoteSyncAccount;
+    if (account == null) {
+      throw StateError('尚未配置 VPS 远程同步。');
+    }
+    return account;
+  }
+
+  RemoteSyncService _requireRemoteSyncService() {
+    final service = _remoteSyncService;
+    if (service == null) {
+      throw StateError('当前构建未启用 VPS 远程同步。');
+    }
+    return service;
+  }
+
+  Future<RemoteSyncResult> _syncRemoteNow({required int generation}) async {
+    final remoteSyncService = _requireRemoteSyncService();
+    final account = _requireRemoteAccount();
+    final keyMaterial = _remoteSyncKeyMaterial;
+    if (keyMaterial == null || keyMaterial.isCleared) {
+      throw StateError('VPS 同步密钥尚未解锁，请先验证主密码。');
+    }
+    final tokenKey = _requireSessionKek();
+    final result = await remoteSyncService.synchronize(
+      account: account,
+      keyMaterial: keyMaterial,
+      tokenWrappingKey: tokenKey,
+      localVault: _vaultData,
+      saveLocal: (mergedVault) =>
+          _saveState(vaultData: mergedVault, keyEncryptionKey: tokenKey),
+      ensureActive: () => _ensureSessionCurrent(generation),
+    );
+    _ensureSessionCurrent(generation);
+    _remoteSyncAccount = result.account;
+    _remoteSyncLastResult = result;
+    _remoteSyncError = null;
+    final message = _remoteSyncMessage(result);
+    if (result.localUpdated || result.uploaded) {
+      _remoteSyncCompletionMessage = message;
+      _remoteSyncCompletionRevision++;
+    }
+    _scheduleRemoteAutoSync();
+    return result;
+  }
+
+  String _remoteSyncMessage(RemoteSyncResult result) {
+    if (result.localUpdated && result.uploaded) {
+      return 'VPS 同步成功：已合并其他设备的更新并上传最新版本。';
+    }
+    if (result.localUpdated) {
+      return 'VPS 同步成功：已合并其他设备的更新。';
+    }
+    if (result.uploaded) {
+      return 'VPS 同步成功：本机更新已上传。';
+    }
+    return 'VPS 同步成功：所有设备已是最新版本。';
+  }
+
+  void _scheduleRemoteAutoSync() {
+    if (_runningFlutterTests) {
+      return;
+    }
+    _remoteAutoSyncTimer?.cancel();
+    final account = _remoteSyncAccount;
+    final keyMaterial = _remoteSyncKeyMaterial;
+    if (_disposed ||
+        !_isUnlocked ||
+        account == null ||
+        !account.autoSyncEnabled ||
+        keyMaterial == null ||
+        keyMaterial.isCleared) {
+      _remoteAutoSyncTimer = null;
+      return;
+    }
+    _remoteAutoSyncTimer = Timer.periodic(
+      const Duration(minutes: 5),
+      (_) => unawaited(_runRemoteAutoSync()),
+    );
+  }
+
+  Future<void> _runRemoteAutoSync() async {
+    if (_disposed || !_isUnlocked || _remoteSyncInFlight) {
+      return;
+    }
+    final account = _remoteSyncAccount;
+    final keyMaterial = _remoteSyncKeyMaterial;
+    if (account == null ||
+        !account.autoSyncEnabled ||
+        keyMaterial == null ||
+        keyMaterial.isCleared) {
+      return;
+    }
+    _remoteSyncInFlight = true;
+    final operation = _mutationTail.then((_) async {
+      if (_disposed || !_isUnlocked) {
+        return;
+      }
+      final generation = _sessionGeneration;
+      try {
+        final result = await _syncRemoteNow(generation: generation);
+        _message = _remoteSyncMessage(result);
+        _notifyListeners();
+      } on Object catch (error) {
+        if (!_disposed && generation == _sessionGeneration) {
+          _remoteSyncError = error.toString();
+          _notifyListeners();
+        }
+      }
+    });
+    _mutationTail = operation.then<void>((_) {});
+    try {
+      await operation;
+    } finally {
+      _remoteSyncInFlight = false;
+    }
+  }
+
+  Future<bool> _rotateRemoteEnvelopeForPasswordChange({
+    required RemoteSyncAccount remoteAccount,
+    required RemoteSyncKeyMaterial keyMaterial,
+    required String newPassword,
+    required Uint8List tokenKey,
+    required int generation,
+  }) async {
+    try {
+      final rotated = await _requireRemoteSyncService().rotateKeyEnvelope(
+        account: remoteAccount,
+        keyMaterial: keyMaterial,
+        newPassword: newPassword,
+        tokenWrappingKey: tokenKey,
+      );
+      _ensureSessionCurrent(generation);
+      _replaceRemoteKeyMaterial(rotated.keyMaterial);
+      _remoteSyncAccount = rotated.account;
+      _remoteSyncLastResult = null;
+      _remoteSyncError = null;
+      _scheduleRemoteAutoSync();
+      return true;
+    } on Object catch (error) {
+      if (!_disposed && generation == _sessionGeneration) {
+        _remoteSyncError = '本地主密码已更新，但 VPS 密钥信封轮换失败：$error';
+      }
+      return false;
+    }
+  }
+
+  Future<void> _rewrapRemoteKeyCacheForCurrentSession({
+    bool clearError = true,
+  }) async {
+    final remoteSyncService = _remoteSyncService;
+    if (remoteSyncService == null) {
+      return;
+    }
+    final account = _remoteSyncAccount;
+    final keyMaterial = _remoteSyncKeyMaterial;
+    final tokenKey = _sessionKek;
+    if (account == null || tokenKey == null) {
+      return;
+    }
+    try {
+      final updated = keyMaterial != null && !keyMaterial.isCleared
+          ? await remoteSyncService.cacheKeyMaterial(
+              account: account,
+              keyMaterial: keyMaterial,
+              tokenWrappingKey: tokenKey,
+            )
+          : await remoteSyncService.saveAccount(
+              account.copyWith(clearLocalKeyCache: true),
+              tokenKey,
+            );
+      if (!_disposed && _isUnlocked) {
+        _remoteSyncAccount = updated;
+        if (updated.localKeyCache == null) {
+          _clearRemoteKeyMaterial();
+          _remoteSyncError = '本机主密码已更新，请重新输入 VPS 同步密钥对应的主密码。';
+        } else if (clearError) {
+          _remoteSyncError = null;
+        }
+        _scheduleRemoteAutoSync();
+      }
+    } on Object catch (error) {
+      if (!_disposed && _isUnlocked) {
+        _remoteSyncError = '无法更新本机 VPS 同步密钥缓存：$error';
+      }
+    }
   }
 
   Future<void> _saveState({
@@ -1847,6 +2342,25 @@ class VaultController extends ChangeNotifier {
     }
   }
 
+  Future<VaultOperationResult> _runOperation(
+    Future<void> Function() action, {
+    bool setRemoteError = false,
+  }) {
+    return _runMutation(() async {
+      try {
+        await action();
+        if (setRemoteError) {
+          _remoteSyncError = null;
+        }
+      } catch (error) {
+        if (setRemoteError) {
+          _remoteSyncError = error.toString();
+        }
+        rethrow;
+      }
+    });
+  }
+
   Future<VaultOperationResult> _runMutation(Future<void> Function() action) {
     final sessionGeneration = _sessionGeneration;
     final operation = _mutationTail.then(
@@ -1896,6 +2410,7 @@ class VaultController extends ChangeNotifier {
     _sessionGeneration++;
     _autoLockTimer?.cancel();
     _lanAutoSyncTimer?.cancel();
+    _clearRemoteSession();
     unawaited(_lanSyncHost?.close());
     _lanSyncHost = null;
     _clipboardService.dispose();

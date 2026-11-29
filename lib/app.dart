@@ -8,6 +8,8 @@ import 'services/device_key_store.dart';
 import 'services/import_export_service.dart';
 import 'services/password_generator_service.dart';
 import 'services/quick_unlock_preference_store.dart';
+import 'services/remote_sync_service.dart';
+import 'services/remote_sync_state_store.dart';
 import 'services/vault_repository.dart';
 import 'state/vault_controller.dart';
 import 'ui/home_page.dart';
@@ -35,6 +37,9 @@ class _CipherbookAppState extends State<CipherbookApp> {
       passwordGeneratorService: PasswordGeneratorService(),
       clipboardService: ClipboardService(),
       quickUnlockPreferenceStore: const FileQuickUnlockPreferenceStore(),
+      remoteSyncService: RemoteSyncService(
+        stateStore: FileRemoteSyncStateStore(),
+      ),
     );
 
     _initializeController();

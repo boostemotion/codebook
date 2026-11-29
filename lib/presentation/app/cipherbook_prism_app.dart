@@ -118,6 +118,7 @@ class _VaultEntryGateState extends ConsumerState<_VaultEntryGate> {
   late bool _wasUnlocked;
   late final VaultController _controller;
   late int _lastLanSyncCompletionRevision;
+  late int _lastRemoteSyncCompletionRevision;
 
   @override
   void initState() {
@@ -125,6 +126,8 @@ class _VaultEntryGateState extends ConsumerState<_VaultEntryGate> {
     _controller = ref.read(vaultControllerProvider);
     _wasUnlocked = _controller.isUnlocked;
     _lastLanSyncCompletionRevision = _controller.lanSyncCompletionRevision;
+    _lastRemoteSyncCompletionRevision =
+        _controller.remoteSyncCompletionRevision;
     _controller.addListener(_handleControllerChanged);
   }
 
@@ -154,6 +157,29 @@ class _VaultEntryGateState extends ConsumerState<_VaultEntryGate> {
     if (syncRevision != _lastLanSyncCompletionRevision) {
       _lastLanSyncCompletionRevision = syncRevision;
       final message = _controller.lanSyncCompletionMessage;
+      if (message != null && message.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) {
+            return;
+          }
+          BannerHost.maybeOf(context)?.show(
+            message,
+            level: BannerLevel.success,
+            onTap: () {
+              if (mounted) {
+                ref
+                    .read(currentShellDestinationProvider.notifier)
+                    .go(CipherbookDestinationId.sync);
+              }
+            },
+          );
+        });
+      }
+    }
+    final remoteSyncRevision = _controller.remoteSyncCompletionRevision;
+    if (remoteSyncRevision != _lastRemoteSyncCompletionRevision) {
+      _lastRemoteSyncCompletionRevision = remoteSyncRevision;
+      final message = _controller.remoteSyncCompletionMessage;
       if (message != null && message.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) {

@@ -12,6 +12,7 @@ import '../bridge/vault_controller_provider.dart';
 import '../shared/cipherbook_page_scaffold.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
+import 'remote_sync_panel.dart';
 
 class CipherbookSyncPage extends ConsumerWidget {
   const CipherbookSyncPage({super.key});
@@ -67,6 +68,11 @@ class CipherbookSyncPage extends ConsumerWidget {
                                 ),
                               );
                             },
+                          ),
+                          const SizedBox(height: CipherbookVisualTokens.space8),
+                          CipherbookRemoteSyncPanel(
+                            controller: controller,
+                            busy: controller.busy,
                           ),
                         ],
                       ),
