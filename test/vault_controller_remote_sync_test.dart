@@ -225,6 +225,76 @@ void main() {
     );
   });
 
+  test('refreshes the current remote device name in place', () async {
+    final server = _MemoryRemoteServer();
+    final controller = _controller(
+      server: server,
+      repository: _MemoryVaultRepository(),
+      deviceKeyStore: _MemoryDeviceKeyStore(),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.bootstrap();
+    expect((await controller.createVault('shared-password')).succeeded, isTrue);
+    expect(
+      (await controller.configureRemoteSync(
+        baseUri: _baseUri,
+        bootstrapToken: _MemoryRemoteServer.bootstrapToken,
+        password: 'shared-password',
+        displayName: 'Shared Vault',
+        deviceName: 'Windows',
+      )).succeeded,
+      isTrue,
+    );
+
+    await controller.refreshRemoteDeviceName('Studio Workstation');
+
+    expect(controller.remoteSyncAccount?.deviceName, 'Studio Workstation');
+    final devices = await controller.listRemoteDevices();
+    expect(devices?.single.name, 'Studio Workstation');
+    expect(server._devices, hasLength(1));
+  });
+
+  test(
+    'retries a remote device name update after a temporary failure',
+    () async {
+      final server = _MemoryRemoteServer()..failDeviceRename = true;
+      final controller = _controller(
+        server: server,
+        repository: _MemoryVaultRepository(),
+        deviceKeyStore: _MemoryDeviceKeyStore(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.bootstrap();
+      expect(
+        (await controller.createVault('shared-password')).succeeded,
+        isTrue,
+      );
+      expect(
+        (await controller.configureRemoteSync(
+          baseUri: _baseUri,
+          bootstrapToken: _MemoryRemoteServer.bootstrapToken,
+          password: 'shared-password',
+          displayName: 'Shared Vault',
+          deviceName: 'Android',
+        )).succeeded,
+        isTrue,
+      );
+
+      await controller.refreshRemoteDeviceName('OPPO PLK110');
+
+      expect(controller.remoteSyncAccount?.deviceName, 'OPPO PLK110');
+      expect(server._devices.single.name, 'Android');
+
+      server.failDeviceRename = false;
+      await controller.refreshRemoteDeviceName('OPPO PLK110');
+
+      expect(server.renameCalls, 2);
+      expect(server._devices.single.name, 'OPPO PLK110');
+    },
+  );
+
   test('locking during a remote request stops before any upload', () async {
     final server = _MemoryRemoteServer();
     final controller = _controller(
@@ -380,6 +450,8 @@ class _MemoryRemoteServer implements RemoteSyncApi {
   Uint8List? _rotationVerifier;
   int _nextDevice = 1;
   int uploadCalls = 0;
+  int renameCalls = 0;
+  bool failDeviceRename = false;
   RemoteSyncHead head = RemoteSyncHead.empty;
   RemoteSyncServerInfo serverInfo = const RemoteSyncServerInfo(
     name: 'cipherbookd-test',
@@ -498,6 +570,26 @@ class _MemoryRemoteServer implements RemoteSyncApi {
       device: device,
       deviceToken: _tokenFor(device.id),
     );
+  }
+
+  @override
+  Future<RemoteSyncDevice> updateCurrentDeviceName({
+    required String deviceToken,
+    required String deviceName,
+  }) async {
+    renameCalls++;
+    if (failDeviceRename) {
+      throw const RemoteSyncHttpException(
+        statusCode: 404,
+        code: 'not_found',
+        message: 'rename endpoint is unavailable',
+      );
+    }
+    final requester = _authorize(deviceToken);
+    final index = _devices.indexWhere((device) => device.id == requester.id);
+    final updated = requester.copyWith(name: deviceName);
+    _devices[index] = updated;
+    return updated;
   }
 
   @override

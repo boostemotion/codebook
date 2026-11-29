@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/boostemotion/codebook/vps/internal/auth"
 	"github.com/boostemotion/codebook/vps/internal/store"
@@ -78,6 +79,10 @@ type claimPairingResponse struct {
 	AccountID   string         `json:"accountId"`
 	Device      deviceResponse `json:"device"`
 	DeviceToken string         `json:"deviceToken"`
+}
+
+type updateCurrentDeviceRequest struct {
+	DeviceName string `json:"deviceName"`
 }
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +274,7 @@ func (s *Server) handleClaimPairing(w http.ResponseWriter, r *http.Request) {
 	}
 	request.Code = strings.TrimSpace(request.Code)
 	request.DeviceName = strings.TrimSpace(request.DeviceName)
-	if len(request.DeviceName) == 0 || len(request.DeviceName) > 128 {
+	if count := utf8.RuneCountInString(request.DeviceName); count == 0 || count > 128 {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_device_name", "deviceName must contain 1 to 128 characters")
 		return
 	}
@@ -335,6 +340,43 @@ func (s *Server) handleListDevices(
 		result = append(result, deviceDTO(device))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"devices": result})
+}
+
+func (s *Server) handleUpdateCurrentDevice(
+	w http.ResponseWriter,
+	r *http.Request,
+	principal store.Principal,
+) {
+	var request updateCurrentDeviceRequest
+	if err := decodeJSON(w, r, &request, maxJSONBodyBytes); err != nil {
+		if isBodyTooLarge(err) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "request body exceeds the configured limit")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "request body is invalid")
+		return
+	}
+	request.DeviceName = strings.TrimSpace(request.DeviceName)
+	if count := utf8.RuneCountInString(request.DeviceName); count == 0 || count > 128 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_device_name", "deviceName must contain 1 to 128 characters")
+		return
+	}
+	device, err := s.store.UpdateDeviceName(
+		r.Context(),
+		principal.Account.ID,
+		principal.Device.ID,
+		request.DeviceName,
+		time.Now().UTC(),
+	)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "device_not_found", "device was not found")
+		return
+	}
+	if err != nil {
+		s.internalError(w, "update device name", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deviceDTO(device))
 }
 
 func (s *Server) handleRevokeDevice(

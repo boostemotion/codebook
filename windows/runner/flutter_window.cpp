@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "device_identity_plugin.h"
 #include "device_key_store_plugin.h"
 #include "flutter/generated_plugin_registrant.h"
 
@@ -31,6 +32,11 @@ bool FlutterWindow::OnCreate() {
           ->GetRegistrar<flutter::PluginRegistrarWindows>(
               flutter_controller_->engine()->GetRegistrarForPlugin(
                   "DeviceKeyStore")));
+  DeviceIdentityPlugin::RegisterWithRegistrar(
+      flutter::PluginRegistrarManager::GetInstance()
+          ->GetRegistrar<flutter::PluginRegistrarWindows>(
+              flutter_controller_->engine()->GetRegistrarForPlugin(
+                  "DeviceIdentity")));
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

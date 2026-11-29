@@ -386,6 +386,20 @@ class RemoteSyncDevice {
   final DateTime lastSeenAt;
   final DateTime? revokedAt;
 
+  RemoteSyncDevice copyWith({
+    String? name,
+    String? status,
+    DateTime? lastSeenAt,
+    DateTime? revokedAt,
+  }) => RemoteSyncDevice(
+    id: id,
+    name: name ?? this.name,
+    status: status ?? this.status,
+    createdAt: createdAt,
+    lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+    revokedAt: revokedAt ?? this.revokedAt,
+  );
+
   factory RemoteSyncDevice.fromJson(Map<String, dynamic> json) {
     final status = _readString(json, 'status');
     if (status != 'active' && status != 'revoked') {

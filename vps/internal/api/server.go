@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/pairings", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleCreatePairing))
 	mux.HandleFunc("POST /v1/pairings/claim", s.handleClaimPairing)
 	mux.HandleFunc("GET /v1/devices", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleListDevices))
+	mux.HandleFunc("PATCH /v1/devices/current", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleUpdateCurrentDevice))
 	mux.HandleFunc("DELETE /v1/devices/{deviceID}", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleRevokeDevice))
 	mux.HandleFunc("GET /v1/vault/head", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleHead))
 	mux.HandleFunc("GET /v1/vault/revisions/{revision}", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleDownloadRevision))

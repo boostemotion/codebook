@@ -15,7 +15,7 @@ const (
 )
 
 // Version is overridden at build time through -ldflags for release binaries.
-var Version = "0.2.0"
+var Version = "0.2.1"
 
 type Config struct {
 	ListenAddr     string

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.view.WindowManager
@@ -34,6 +35,7 @@ class MainActivity : FlutterFragmentActivity() {
     private companion object {
         const val CHANNEL_NAME = "dev.codex.cipherbook/device_key_store"
         const val LAN_NETWORK_CHANNEL_NAME = "dev.codex.cipherbook/lan_network"
+        const val DEVICE_IDENTITY_CHANNEL_NAME = "dev.codex.cipherbook/device_identity"
         const val LEGACY_KEY_ALIAS = "cipherbook_quick_unlock_key"
         const val KEY_ALIAS_A = "cipherbook_quick_unlock_key_a"
         const val KEY_ALIAS_B = "cipherbook_quick_unlock_key_b"
@@ -96,6 +98,15 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEVICE_IDENTITY_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getName" -> result.success(resolveDeviceName())
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onResume() {
@@ -127,6 +138,29 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         multicastLock = null
+    }
+
+    private fun resolveDeviceName(): String {
+        val configuredName = runCatching {
+            Settings.Global.getString(contentResolver, "device_name")
+        }.getOrNull()?.trim()
+        if (!configuredName.isNullOrEmpty()) {
+            return configuredName
+        }
+
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        if (model.isEmpty() || model.equals(Build.UNKNOWN, ignoreCase = true)) {
+            return "Android"
+        }
+        if (
+            manufacturer.isEmpty() ||
+            manufacturer.equals(Build.UNKNOWN, ignoreCase = true) ||
+            model.startsWith(manufacturer, ignoreCase = true)
+        ) {
+            return model
+        }
+        return "$manufacturer $model"
     }
 
     private fun preferHighestRefreshRate() {

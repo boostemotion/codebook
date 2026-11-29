@@ -14,6 +14,7 @@ import '../services/bitwarden_interchange_service.dart';
 import '../services/clipboard_service.dart';
 import '../services/crypto_service.dart';
 import '../services/device_key_store.dart';
+import '../services/device_identity_service.dart';
 import '../services/import_export_service.dart';
 import '../services/lan_pairing_store.dart';
 import '../services/lan_sync_service.dart';
@@ -1067,8 +1068,55 @@ class VaultController extends ChangeNotifier {
       _ensureUnlocked();
       final remoteSyncService = _requireRemoteSyncService();
       final account = _requireRemoteAccount();
-      return remoteSyncService.listDevices(account);
+      final devices = await remoteSyncService.listDevices(account);
+      return devices
+          .map(
+            (device) => device.id == account.deviceId
+                ? device.copyWith(name: account.deviceName)
+                : device,
+          )
+          .toList(growable: false);
     });
+  }
+
+  Future<void> refreshRemoteDeviceName(String deviceName) async {
+    if (!_isUnlocked) {
+      return;
+    }
+    final normalized = normalizeDeviceName(deviceName);
+    final account = _remoteSyncAccount;
+    final remoteSyncService = _remoteSyncService;
+    final tokenKey = _sessionKek;
+    if (normalized == null ||
+        account == null ||
+        remoteSyncService == null ||
+        tokenKey == null) {
+      return;
+    }
+    try {
+      final updated = await remoteSyncService.updateCurrentDeviceName(
+        account: account,
+        deviceName: normalized,
+        tokenWrappingKey: tokenKey,
+      );
+      if (!_disposed && _isUnlocked) {
+        _remoteSyncAccount = updated;
+        _notifyListeners();
+      }
+    } on Object {
+      // Older servers do not expose the rename endpoint. Keep the local
+      // identity current so the next compatible request can repair it.
+      try {
+        final updated = account.copyWith(deviceName: normalized);
+        await remoteSyncService.saveAccount(updated, tokenKey);
+        if (!_disposed && _isUnlocked) {
+          _remoteSyncAccount = updated;
+          _notifyListeners();
+        }
+      } on Object {
+        // Device naming is opportunistic and must not block synchronization.
+      }
+    }
   }
 
   Future<VaultOperationResult> revokeRemoteDevice(String deviceId) {
@@ -1080,7 +1128,7 @@ class VaultController extends ChangeNotifier {
         account: account,
         deviceId: deviceId,
       );
-      _message = '已撤销远程同步设备。';
+      _message = '已移除配对设备。';
     }, setRemoteError: true);
   }
 

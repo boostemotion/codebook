@@ -58,6 +58,19 @@ void main() {
           request.headers.value(HttpHeaders.authorizationHeader),
           'Bearer $deviceToken',
         );
+        if (request.uri.path == '/v1/devices/current' &&
+            request.method == 'PATCH') {
+          final body =
+              jsonDecode(await utf8.decoder.bind(request).join())
+                  as Map<String, dynamic>;
+          expect(body['deviceName'], 'Studio Workstation');
+          await _json(
+            request,
+            HttpStatus.ok,
+            _deviceJson('dev_client_test', 'Studio Workstation'),
+          );
+          return;
+        }
         if (request.uri.path == '/v1/account/key-envelope') {
           if (request.method == 'PUT') {
             final body =
@@ -139,6 +152,11 @@ void main() {
     );
     expect(bootstrap.accountId, 'acct_client_test');
     expect(bootstrap.deviceToken, deviceToken);
+    final renamed = await client.updateCurrentDeviceName(
+      deviceToken: deviceToken,
+      deviceName: 'Studio Workstation',
+    );
+    expect(renamed.name, 'Studio Workstation');
     expect((await client.getKeyEnvelope(deviceToken)).keyGeneration, 1);
     final rotatedEnvelope = RemoteSyncKeyEnvelope(
       kdf: _testEnvelope().kdf,

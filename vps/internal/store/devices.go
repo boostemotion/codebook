@@ -201,6 +201,74 @@ func (s *Store) ListDevices(ctx context.Context, accountID string) ([]Device, er
 	return devices, nil
 }
 
+func (s *Store) UpdateDeviceName(
+	ctx context.Context,
+	accountID string,
+	deviceID string,
+	name string,
+	now time.Time,
+) (Device, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Device{}, fmt.Errorf("begin device rename: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE devices
+		SET name = ?
+		WHERE id = ? AND account_id = ? AND status = 'active'
+	`, name, deviceID, accountID)
+	if err != nil {
+		return Device{}, fmt.Errorf("rename device: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return Device{}, fmt.Errorf("inspect device rename: %w", err)
+	}
+	if affected == 0 {
+		return Device{}, ErrNotFound
+	}
+	if err := insertAudit(ctx, tx, accountID, deviceID, "device.name.update", now.UnixMilli()); err != nil {
+		return Device{}, err
+	}
+
+	var device Device
+	var createdMs int64
+	var lastSeenMs int64
+	var revokedMs sql.NullInt64
+	var capabilities string
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, account_id, name, status, capabilities,
+			created_at_ms, last_seen_at_ms, revoked_at_ms
+		FROM devices
+		WHERE id = ? AND account_id = ?
+	`, deviceID, accountID).Scan(
+		&device.ID,
+		&device.AccountID,
+		&device.Name,
+		&device.Status,
+		&capabilities,
+		&createdMs,
+		&lastSeenMs,
+		&revokedMs,
+	)
+	if err != nil {
+		return Device{}, fmt.Errorf("load renamed device: %w", err)
+	}
+	device.Capabilities = DecodeDeviceCapabilities(capabilities)
+	device.CreatedAt = time.UnixMilli(createdMs).UTC()
+	device.LastSeenAt = time.UnixMilli(lastSeenMs).UTC()
+	if revokedMs.Valid {
+		value := time.UnixMilli(revokedMs.Int64).UTC()
+		device.RevokedAt = &value
+	}
+	if err := tx.Commit(); err != nil {
+		return Device{}, fmt.Errorf("commit device rename: %w", err)
+	}
+	return device, nil
+}
+
 func (s *Store) RevokeDevice(
 	ctx context.Context,
 	accountID string,

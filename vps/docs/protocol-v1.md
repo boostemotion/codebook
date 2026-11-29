@@ -305,6 +305,20 @@ Requires device authentication and revokes another device. Success is `204`.
 - Revoking an already revoked device is idempotent and returns `204`.
 - A device cannot revoke itself and receives `409 cannot_revoke_current_device`.
 
+### `PATCH /v1/devices/current`
+
+Requires device authentication and the `desktop:full` capability. The authenticated device can
+update only its own display name:
+
+```json
+{
+  "deviceName": "Studio Workstation"
+}
+```
+
+Success is `200` with the updated device object. Names must contain 1 to 128 characters after
+trimming. This endpoint does not allow one paired device to rename another device.
+
 ## 7. Vault synchronization
 
 ### `GET /v1/vault/head`

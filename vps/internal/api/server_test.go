@@ -437,6 +437,83 @@ func TestCurrentDeviceCannotRevokeItself(t *testing.T) {
 	closeBody(t, response)
 }
 
+func TestCurrentDeviceCanUpdateItsOwnName(t *testing.T) {
+	t.Parallel()
+	server, _ := newTestServer(t)
+	client := server.Client()
+	bootstrap := bootstrapTestAccount(t, client, server.URL)
+
+	response := doJSON(
+		t,
+		client,
+		http.MethodPatch,
+		server.URL+"/v1/devices/current",
+		bootstrap.DeviceToken,
+		updateCurrentDeviceRequest{DeviceName: "Studio Workstation"},
+	)
+	assertStatus(t, response, http.StatusOK)
+	var updated deviceResponse
+	decodeResponse(t, response, &updated)
+	if updated.ID != bootstrap.Device.ID || updated.Name != "Studio Workstation" {
+		t.Fatalf("unexpected updated device: %+v", updated)
+	}
+
+	response = doJSON(t, client, http.MethodGet, server.URL+"/v1/devices", bootstrap.DeviceToken, nil)
+	assertStatus(t, response, http.StatusOK)
+	var devices struct {
+		Devices []deviceResponse `json:"devices"`
+	}
+	decodeResponse(t, response, &devices)
+	if len(devices.Devices) != 1 || devices.Devices[0].Name != "Studio Workstation" {
+		t.Fatalf("renamed device was not listed: %+v", devices.Devices)
+	}
+
+	response = doJSON(
+		t,
+		client,
+		http.MethodPatch,
+		server.URL+"/v1/devices/current",
+		bootstrap.DeviceToken,
+		updateCurrentDeviceRequest{DeviceName: "   "},
+	)
+	assertStatus(t, response, http.StatusUnprocessableEntity)
+	assertErrorCode(t, response, "invalid_device_name")
+}
+
+func TestCurrentDeviceNameLimitCountsCharacters(t *testing.T) {
+	t.Parallel()
+	server, _ := newTestServer(t)
+	client := server.Client()
+	bootstrap := bootstrapTestAccount(t, client, server.URL)
+	name := strings.Repeat("密", 128)
+
+	response := doJSON(
+		t,
+		client,
+		http.MethodPatch,
+		server.URL+"/v1/devices/current",
+		bootstrap.DeviceToken,
+		updateCurrentDeviceRequest{DeviceName: name},
+	)
+	assertStatus(t, response, http.StatusOK)
+	var updated deviceResponse
+	decodeResponse(t, response, &updated)
+	if updated.Name != name {
+		t.Fatalf("unexpected unicode device name: %q", updated.Name)
+	}
+
+	response = doJSON(
+		t,
+		client,
+		http.MethodPatch,
+		server.URL+"/v1/devices/current",
+		bootstrap.DeviceToken,
+		updateCurrentDeviceRequest{DeviceName: name + "密"},
+	)
+	assertStatus(t, response, http.StatusUnprocessableEntity)
+	assertErrorCode(t, response, "invalid_device_name")
+}
+
 func TestBrowserReadOnlyPairingCapability(t *testing.T) {
 	t.Parallel()
 	server, _ := newTestServer(t)

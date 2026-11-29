@@ -35,6 +35,15 @@ abstract class RemoteSyncApi {
     required String deviceName,
   });
 
+  Future<RemoteSyncDevice> updateCurrentDeviceName({
+    required String deviceToken,
+    required String deviceName,
+  }) async {
+    throw UnsupportedError(
+      'This remote sync server does not support renaming.',
+    );
+  }
+
   Future<List<RemoteSyncDevice>> listDevices(String deviceToken);
 
   Future<void> revokeDevice({
@@ -191,6 +200,26 @@ class RemoteSyncClient implements RemoteSyncApi {
       accountId: _readString(json, 'accountId'),
       device: RemoteSyncDevice.fromJson(_readMap(json, 'device')),
       deviceToken: _readString(json, 'deviceToken'),
+    );
+  }
+
+  @override
+  Future<RemoteSyncDevice> updateCurrentDeviceName({
+    required String deviceToken,
+    required String deviceName,
+  }) async {
+    final normalized = deviceName.trim();
+    if (normalized.isEmpty || normalized.length > 128) {
+      throw const RemoteSyncConfigurationException('设备名称必须为 1 到 128 个字符。');
+    }
+    final response = await _send(
+      method: 'PATCH',
+      path: '/v1/devices/current',
+      deviceToken: deviceToken,
+      jsonBody: {'deviceName': normalized},
+    );
+    return RemoteSyncDevice.fromJson(
+      _decodeObject(response, expectedStatus: HttpStatus.ok),
     );
   }
 

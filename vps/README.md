@@ -2,7 +2,8 @@
 
 `vps/` 是 Cipherbook 的可选自托管远程同步服务端。当前已经包含可运行的 Go 服务端，以及
 Flutter Windows / Android 共用的客户端同步 core、`VaultController` 接口和 Prism UI 入口。
-真实设备端到端验收尚未完成，因此还不能替代现有局域网同步。
+Windows / Android 已完成基本自托管联调；长时间压力、故障恢复、生产迁移演练和独立安全审计
+仍待补充。
 
 ## 当前能力
 
@@ -11,6 +12,7 @@ Flutter Windows / Android 共用的客户端同步 core、`VaultController` 接�
 - 设备能力区分 `desktop:full` 与 `vault:read`，浏览器扩展只能读取加密 revision；
 - 10 分钟一次性配对码，最多 16 台活跃设备；
 - 设备列表与单设备撤销；
+- 当前设备可更新自身显示名称，用于自动修复旧版本写入的平台回退名称；
 - 保存不透明同步密钥信封，服务端无法派生或解开主密码；
 - 不可变加密 revision、parent hash 链和乐观并发控制；
 - 主密码修改后的 key envelope 轮换，复用同一 `syncDEK` 并递增 `envelopeRevision`；
@@ -105,11 +107,10 @@ GitHub Actions 会测试服务端、运行更新脚本测试，并发布
 
 ## 当前限制
 
-- 真实 Windows + Android + VPS 联调、生产数据库迁移演练和弱 VPS 长时间运行验证尚未完成；
+- 生产数据库迁移演练、弱 VPS 长时间压力、故障恢复和独立安全审计尚未完成；
 - 没有 revision 历史列表、自动保留策略或 blob 垃圾回收；
 - 旧开发数据库没有 `keyRotationVerifier`，不能执行 key envelope 轮换，需要重新初始化；
 - 没有撤销最后一台设备后的管理员恢复流程；
 - 没有多账号、Web 管理、集群或高可用；
-- 尚未完成真实 VPS、Windows 与 Android 端到端验收。
 
 完整边界以 [`PLAN.md`](PLAN.md) 和协议文档为准。

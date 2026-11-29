@@ -210,6 +210,32 @@ void main() {
     expect(pairedReopened.syncDek, unlocked.keyMaterial.syncDek);
   });
 
+  test('repairs the current device name without changing pairing', () async {
+    final server = _MemoryRemoteSyncServer();
+    final crypto = _testCrypto();
+    final service = _service(server, crypto);
+    final tokenKey = _key(11);
+    final unlocked = await service.createAccount(
+      baseUri: _baseUri,
+      bootstrapToken: 'bootstrap-token',
+      password: 'shared-master-password',
+      displayName: 'Shared Vault',
+      deviceName: 'Windows',
+      tokenWrappingKey: tokenKey,
+    );
+
+    final updated = await service.updateCurrentDeviceName(
+      account: unlocked.account,
+      deviceName: 'Studio Workstation',
+      tokenWrappingKey: tokenKey,
+    );
+
+    expect(updated.deviceId, unlocked.account.deviceId);
+    expect(updated.deviceName, 'Studio Workstation');
+    final devices = await service.listDevices(updated);
+    expect(devices.single.name, 'Studio Workstation');
+  });
+
   test('stops before upload when the active session becomes invalid', () async {
     final server = _MemoryRemoteSyncServer();
     final crypto = _testCrypto();
@@ -605,6 +631,18 @@ class _MemoryRemoteSyncServer implements RemoteSyncApi {
       device: device,
       deviceToken: _tokenFor(device.id),
     );
+  }
+
+  @override
+  Future<RemoteSyncDevice> updateCurrentDeviceName({
+    required String deviceToken,
+    required String deviceName,
+  }) async {
+    final requester = _authorize(deviceToken);
+    final index = _devices.indexWhere((device) => device.id == requester.id);
+    final updated = requester.copyWith(name: deviceName);
+    _devices[index] = updated;
+    return updated;
   }
 
   @override

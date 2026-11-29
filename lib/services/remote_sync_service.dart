@@ -274,6 +274,27 @@ class RemoteSyncService {
   Future<RemoteSyncPairing> createPairingCode(RemoteSyncAccount account) =>
       _apiFactory(account.baseUri).createPairing(account.deviceToken);
 
+  Future<RemoteSyncAccount> updateCurrentDeviceName({
+    required RemoteSyncAccount account,
+    required String deviceName,
+    required Uint8List tokenWrappingKey,
+  }) async {
+    account.validate();
+    _validateTokenWrappingKey(tokenWrappingKey);
+    final normalized = deviceName.trim();
+    _requireText(normalized, '设备名称');
+    if (normalized.length > 128) {
+      throw const RemoteSyncConfigurationException('设备名称不能超过 128 个字符。');
+    }
+    final device = await _apiFactory(account.baseUri).updateCurrentDeviceName(
+      deviceToken: account.deviceToken,
+      deviceName: normalized,
+    );
+    final updated = account.copyWith(deviceName: device.name);
+    await saveAccount(updated, tokenWrappingKey);
+    return updated;
+  }
+
   Future<List<RemoteSyncDevice>> listDevices(RemoteSyncAccount account) =>
       _apiFactory(account.baseUri).listDevices(account.deviceToken);
 
