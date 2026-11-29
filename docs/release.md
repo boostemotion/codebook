@@ -11,7 +11,7 @@
 - 不兼容变更：递增主版本，并补充迁移说明；
 - 每次重新打包都必须递增构建号。
 
-当前版本为 `1.6.6`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.5`、`1.6.6`；
+当前版本为 `1.6.7`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.6`、`1.6.7`；
 仅修改文档且不重新发布二进制时不必递增版本。
 
 ## 平台状态
@@ -19,7 +19,8 @@
 - Windows 和 Android 是当前支持平台；
 - Android Release 仍是 debug 签名，Windows 安装包仍未做正式代码签名；
 - iOS 没有官方产物，不能把未签名 IPA、AltStore 包或第三方签名包列入 GitHub Release；
-- 当前仓库没有 CI，产物由已验证的本地工具链构建。
+- VPS 的 `vps-v*` Tag 已有 GitHub Actions 发布流程；Windows 与 Android 安装包仍由已验证的
+  本地工具链构建。
 
 ## 发布前检查
 
@@ -58,7 +59,7 @@ flutter build apk --release --no-pub
 ```powershell
 Copy-Item `
   -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' `
-  -Destination 'dist\Cipherbook-1.6.6-android.apk' `
+  -Destination 'dist\Cipherbook-1.6.7-android.apk' `
   -Force
 ```
 
@@ -66,7 +67,7 @@ Copy-Item `
 
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
-& $adb install -r 'dist\Cipherbook-1.6.6-android.apk'
+& $adb install -r 'dist\Cipherbook-1.6.7-android.apk'
 & $adb shell dumpsys package com.example.cipherbook |
   Select-String -Pattern 'versionName=|versionCode='
 ```
@@ -86,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\build_inst
 打包脚本会验证 EXE 的 `FileVersion` 与 `pubspec.yaml` 一致。当前产物：
 
 ```text
-dist\Cipherbook-1.6.6-windows-setup.exe
+dist\Cipherbook-1.6.7-windows-setup.exe
 ```
 
 安装器行为：
@@ -100,13 +101,13 @@ dist\Cipherbook-1.6.6-windows-setup.exe
 
 ```powershell
 Get-Item `
-  'dist\Cipherbook-1.6.6-android.apk', `
-  'dist\Cipherbook-1.6.6-windows-setup.exe' |
+  'dist\Cipherbook-1.6.7-android.apk', `
+  'dist\Cipherbook-1.6.7-windows-setup.exe' |
   Select-Object FullName, Length, LastWriteTime
 
 Get-FileHash -Algorithm SHA256 `
-  'dist\Cipherbook-1.6.6-android.apk', `
-  'dist\Cipherbook-1.6.6-windows-setup.exe'
+  'dist\Cipherbook-1.6.7-android.apk', `
+  'dist\Cipherbook-1.6.7-windows-setup.exe'
 ```
 
 ## Git 提交与推送
@@ -116,12 +117,33 @@ git status --short
 git diff --check
 git diff
 git add -A
-git commit -m "Release 1.6.6"
+git commit -m "Release 1.6.7"
 git push -u origin frontend-v2
 ```
 
 `dist/` 和 `build/` 已被 `.gitignore` 排除。需要公开下载时，应把版本化安装包附到对应 GitHub Release，
 不要强制加入 Git 历史。
+
+## VPS Release
+
+VPS 服务端使用独立标签，避免覆盖应用安装包 Release：
+
+```powershell
+git tag vps-v0.2.0
+git push origin vps-v0.2.0
+```
+
+Tag 必须匹配 `vps-v主版本.次版本.补丁版本`。GitHub Actions 会运行 Go 测试、`go vet` 和更新脚本
+回滚测试，然后发布：
+
+- `cipherbookd-linux-amd64`
+- `cipherbookd-linux-arm64`
+- `SHA256SUMS`
+- `update-cipherbookd.sh`
+
+VPS Release 不设置为仓库的 “Latest” 应用版本。部署机安装一次 `update-cipherbookd.sh` 后，后续
+使用 `sudo cipherbookd-update` 从该 Release 页面检测、下载并在失败时回滚。详细步骤见
+[`../vps/docs/deployment.md`](../vps/docs/deployment.md)。
 
 ## 正式发布前的阻断项
 
@@ -132,7 +154,7 @@ git push -u origin frontend-v2
 - Windows 安装包没有正式代码签名；
 - iOS 尚无宿主工程、官方构建和安装方式；
 - 根项目尚未声明统一的整体许可证，且内置 Prism 前端组件为 GPL-3.0；
-- 没有公开 CI 产物校验和自动发布流水线；
+- 没有 Windows / Android 的公开自动构建与安装包发布流水线；
 - Flutter 已提示未来需要升级 Gradle、AGP 和 Kotlin 版本。
 
 在解决签名、唯一应用 ID、依赖升级、整体许可证方案和发布自动化之前，不应把当前 APK

@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../models/bitwarden_bridge_models.dart';
 import '../models/remote_sync_models.dart';
 import '../models/vault_models.dart';
+import '../models/vps_update_models.dart';
 import '../services/bitwarden_interchange_service.dart';
 import '../services/clipboard_service.dart';
 import '../services/crypto_service.dart';
@@ -22,6 +23,7 @@ import '../services/remote_sync_crypto_service.dart';
 import '../services/remote_sync_service.dart';
 import '../services/totp_service.dart';
 import '../services/vault_repository.dart';
+import '../services/vps_release_service.dart';
 import 'import_plan.dart';
 import 'vault_controller_types.dart';
 
@@ -50,6 +52,7 @@ class VaultController extends ChangeNotifier {
     LanPairingStore? pairingStore,
     QuickUnlockPreferenceStore? quickUnlockPreferenceStore,
     RemoteSyncService? remoteSyncService,
+    VpsReleaseProvider? vpsReleaseProvider,
     Duration autoLockDuration = const Duration(minutes: 2),
   }) : _repository = repository,
        _cryptoService = cryptoService,
@@ -65,6 +68,7 @@ class VaultController extends ChangeNotifier {
        _quickUnlockPreferenceStore =
            quickUnlockPreferenceStore ?? MemoryQuickUnlockPreferenceStore(),
        _remoteSyncService = remoteSyncService,
+       _vpsReleaseProvider = vpsReleaseProvider ?? VpsReleaseService(),
        _autoLockDuration = autoLockDuration,
        _autoLockPreset = _presetForDuration(autoLockDuration);
 
@@ -79,6 +83,7 @@ class VaultController extends ChangeNotifier {
   final LanSyncService _lanSyncService;
   final QuickUnlockPreferenceStore _quickUnlockPreferenceStore;
   final RemoteSyncService? _remoteSyncService;
+  final VpsReleaseProvider _vpsReleaseProvider;
   Duration _autoLockDuration;
   AutoLockPreset? _autoLockPreset;
   final Uuid _uuid = const Uuid();
@@ -116,6 +121,8 @@ class VaultController extends ChangeNotifier {
   String? _remoteSyncError;
   int _remoteSyncCompletionRevision = 0;
   String? _remoteSyncCompletionMessage;
+  VpsUpdateState _vpsUpdateState = VpsUpdateState.idle;
+  bool _vpsUpdateCheckInFlight = false;
 
   bool get busy => _busy;
   bool get hasVault => _hasVault;
@@ -152,6 +159,7 @@ class VaultController extends ChangeNotifier {
       !_remoteSyncKeyMaterial!.isCleared;
   bool get remoteSyncAutoSyncEnabled =>
       _remoteSyncAccount?.autoSyncEnabled ?? false;
+  VpsUpdateState get vpsUpdateState => _vpsUpdateState;
 
   void setAutoLockPreset(AutoLockPreset preset) {
     if (_autoLockPreset == preset && _autoLockDuration == preset.duration) {
@@ -955,6 +963,70 @@ class VaultController extends ChangeNotifier {
     }, setRemoteError: true);
   }
 
+  Future<VpsUpdateState> checkVpsUpdate() async {
+    if (_vpsUpdateCheckInFlight) {
+      return _vpsUpdateState;
+    }
+    final account = _requireRemoteAccount();
+    final generation = _sessionGeneration;
+    _vpsUpdateCheckInFlight = true;
+    _vpsUpdateState = VpsUpdateState(
+      phase: VpsUpdatePhase.checking,
+      serverVersion: _vpsUpdateState.serverVersion,
+      latestVersion: _vpsUpdateState.latestVersion,
+      releaseUrl: _vpsUpdateState.releaseUrl,
+    );
+    _notifyListeners();
+
+    String? serverVersion;
+    VpsReleaseInfo? latestRelease;
+    try {
+      final serverInfo = await _requireRemoteSyncService().getServerInfo(
+        account.baseUri,
+      );
+      serverVersion = serverInfo.version;
+      latestRelease = await _vpsReleaseProvider.latestStableRelease();
+      _ensureSessionCurrent(generation);
+      if (latestRelease == null) {
+        throw const VpsReleaseException('GitHub 中还没有可用的 VPS Release。');
+      }
+      final comparison = compareSemanticVersions(
+        latestRelease.version,
+        serverInfo.version,
+      );
+      if (comparison == null) {
+        throw VpsReleaseException(
+          '无法比较服务端版本 ${serverInfo.version} 与 ${latestRelease.version}。',
+        );
+      }
+      _vpsUpdateState = VpsUpdateState(
+        phase: comparison > 0
+            ? VpsUpdatePhase.updateAvailable
+            : VpsUpdatePhase.upToDate,
+        serverVersion: serverInfo.version,
+        latestVersion: latestRelease.version,
+        releaseUrl: latestRelease.pageUrl,
+        checkedAt: DateTime.now().toUtc(),
+      );
+    } on Object catch (error) {
+      if (!_disposed && generation == _sessionGeneration) {
+        _vpsUpdateState = VpsUpdateState(
+          phase: VpsUpdatePhase.failed,
+          serverVersion: serverVersion ?? _vpsUpdateState.serverVersion,
+          latestVersion:
+              latestRelease?.version ?? _vpsUpdateState.latestVersion,
+          releaseUrl: latestRelease?.pageUrl ?? _vpsUpdateState.releaseUrl,
+          error: error.toString(),
+          checkedAt: DateTime.now().toUtc(),
+        );
+      }
+    } finally {
+      _vpsUpdateCheckInFlight = false;
+      _notifyListeners();
+    }
+    return _vpsUpdateState;
+  }
+
   Future<VaultOperationResult> setRemoteSyncAutoSyncEnabled(bool enabled) {
     return _runOperation(() async {
       _ensureUnlocked();
@@ -1738,6 +1810,7 @@ class VaultController extends ChangeNotifier {
       _clearRemoteKeyMaterial();
       _remoteSyncAccount = account;
       _remoteSyncError = null;
+      _vpsUpdateState = VpsUpdateState.idle;
       if (account == null) {
         _remoteAutoSyncTimer?.cancel();
         _remoteAutoSyncTimer = null;
@@ -1772,6 +1845,7 @@ class VaultController extends ChangeNotifier {
     _remoteSyncAccount = unlocked.account;
     _remoteSyncLastResult = null;
     _remoteSyncError = null;
+    _vpsUpdateState = VpsUpdateState.idle;
     _scheduleRemoteAutoSync();
   }
 
@@ -1795,6 +1869,7 @@ class VaultController extends ChangeNotifier {
     _clearRemoteKeyMaterial();
     _remoteSyncAccount = null;
     _remoteSyncLastResult = null;
+    _vpsUpdateState = VpsUpdateState.idle;
   }
 
   RemoteSyncAccount _requireRemoteAccount() {

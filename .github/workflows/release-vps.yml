@@ -1,0 +1,85 @@
+name: Release VPS
+
+on:
+  push:
+    tags:
+      - 'vps-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: vps/go.mod
+          cache-dependency-path: vps/go.sum
+
+      - name: Validate tag and test server
+        working-directory: vps
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^vps-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Invalid VPS release tag: $tag" >&2
+            exit 1
+          fi
+          echo "VPS_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          go test ./...
+          go vet ./...
+          bash scripts/test-update-cipherbookd.sh
+
+      - name: Build Linux binaries
+        working-directory: vps
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_dir="$PWD/dist"
+          mkdir -p "$build_dir"
+          ldflags="-s -w -X github.com/boostemotion/codebook/vps/internal/config.Version=${VPS_VERSION}"
+
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build \
+                -trimpath \
+                -buildvcs=false \
+                -ldflags "$ldflags" \
+                -o "$build_dir/cipherbookd-linux-$arch" \
+                ./cmd/cipherbookd
+          done
+
+          cp scripts/update-cipherbookd.sh "$build_dir/update-cipherbookd.sh"
+          chmod 0755 "$build_dir/update-cipherbookd.sh"
+          (
+            cd "$build_dir"
+            sha256sum \
+              cipherbookd-linux-amd64 \
+              cipherbookd-linux-arm64 \
+              update-cipherbookd.sh > SHA256SUMS
+          )
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            vps/dist/cipherbookd-linux-amd64 \
+            vps/dist/cipherbookd-linux-arm64 \
+            vps/dist/SHA256SUMS \
+            vps/dist/update-cipherbookd.sh \
+            --verify-tag \
+            --latest=false \
+            --title "Cipherbook VPS ${VPS_VERSION}" \
+            --notes "Linux amd64/arm64 static binaries for Cipherbook VPS ${VPS_VERSION}. The updater verifies SHA256SUMS, backs up data, and rolls back on failure."

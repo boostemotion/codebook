@@ -4,7 +4,7 @@ Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默�
 不需要账号、云端服务或自建后端；需要多设备协作时，可在同一局域网内验证共同主密码后双向合并。
 可选的自托管 VPS 和 Chromium 浏览器扩展用于跨网络同步与网页自动填充。
 
-当前应用版本：`1.6.6`（以 [`pubspec.yaml`](pubspec.yaml) 为唯一来源）。
+当前应用版本：`1.6.7`（以 [`pubspec.yaml`](pubspec.yaml) 为唯一来源）。
 
 > 当前构建用于本地测试和自用验证。Android 仍使用 debug 签名，Windows 安装包尚无正式代码签名；
 > iOS 尚未提供官方构建或安装包。正式分发前请先阅读
@@ -20,7 +20,8 @@ Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默�
 - 局域网同步：UDP 发现，验证共同主密码后收集并双向合并多台设备的数据。
   接收端完成合并后会显示同步成功提醒。
 - VPS 远程同步核心：自托管 Go 服务端、设备配对、加密 revision 和客户端控制器接口已实现；
-  主密码修改后的 key envelope 轮换和 Prism UI 入口也已实现；真实设备端到端验收仍待完成。
+  主密码修改后的 key envelope 轮换、手动版本检测和 GitHub Release 自动升级脚本也已实现；
+  真实设备端到端验收仍待完成。
 - 浏览器自动填充：Chrome / Edge 扩展直接连接 VPS，以只读设备读取并解密密码库；
   用户点击登录项后填充用户名、密码和 TOTP，不自动提交。
 - Bitwarden 数据桥接：未加密 JSON / CSV 导入导出、重复候选人工核验、来源 ID 回写，
@@ -109,6 +110,8 @@ Android 端依赖应用在前台且已解锁，锁定或进入后台后会停止
 服务端、Flutter 远程同步 core、`VaultController` 接口和 Prism UI 已实现，并通过 mock 服务端
 测试覆盖双端合并、冲突、锁定、快速解锁、本地保存失败和设备撤销。真实
 Windows / Android / VPS 端到端验收仍待完成，因此实际应用目前仍以本地密码库和局域网同步为主。
+Windows / Android 的同步页可检测当前服务端与 GitHub 最新稳定 `vps-v*` Release；实际服务器升级
+由 VPS 上的 `cipherbookd-update` 脚本执行，客户端不会远程修改服务器。
 客户端格式见 [`docs/remote-sync-client.md`](docs/remote-sync-client.md)，协议、构建和部署边界见
 [`vps/README.md`](vps/README.md)。
 
@@ -218,7 +221,7 @@ flutter build windows --release --no-pub
 - Windows 安装包尚未配置正式代码签名证书。
 - 根项目尚未声明统一的整体许可证；内置 Prism 前端组件按 GPL-3.0 提供，发布或复用到其他
   产品前需要完成许可证兼容性审查，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
-- 当前没有 GitHub Actions 或其他自动发布流水线；公开仓库可以后续增加 macOS 编译任务，
-  但签名、TestFlight 和 App Store 上传仍需 Apple 开发者凭据。
+- 当前已有 `vps-v*` Tag 触发的 Linux VPS 二进制发布流程；Windows、Android 安装包和未来 macOS
+  产物仍没有统一自动发布，iOS 签名、TestFlight 和 App Store 上传仍需 Apple 开发者凭据。
 - 构建产物位于本地 `build/` 和 `dist/`，不提交到 Git；如需公开提供，应作为 GitHub Release
   附件单独发布。

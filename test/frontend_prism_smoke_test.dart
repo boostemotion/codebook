@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:cipherbook/models/remote_sync_models.dart';
 import 'package:cipherbook/models/vault_models.dart';
+import 'package:cipherbook/models/vps_update_models.dart';
 import 'package:cipherbook/presentation/app/cipherbook_prism_app.dart';
 import 'package:cipherbook/presentation/shell/cipherbook_navigation.dart';
 import 'package:cipherbook/presentation/shell/cipherbook_shell_chrome.dart';
@@ -857,6 +859,38 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('configured VPS sync exposes compact update detection', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _ConfiguredRemoteSyncController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').first);
+    await tester.pumpAndSettle();
+
+    final check = find.byKey(const ValueKey('prism-remote-sync-check-update'));
+    expect(check, findsOneWidget);
+    _expectMinHitTarget(tester, check);
+    expect(find.text('服务端版本尚未检测'), findsOneWidget);
+
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('可升级到 0.2.0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await controller.lock();
     await tester.pumpAndSettle();
@@ -2525,6 +2559,63 @@ class _DiscoveredSyncController extends VaultController {
     _completionRevision++;
     notifyListeners();
     return const VaultOperationResult.success();
+  }
+}
+
+class _ConfiguredRemoteSyncController extends VaultController {
+  _ConfiguredRemoteSyncController()
+    : super(
+        repository: _MemoryVaultRepository(),
+        cryptoService: _FastCryptoService(),
+        importExportService: _NoopImportExportService(),
+        deviceKeyStore: _MemoryDeviceKeyStore(),
+        passwordGeneratorService: PasswordGeneratorService(random: Random(1)),
+        clipboardService: _MemoryClipboardService(),
+      );
+
+  VpsUpdateState _updateState = VpsUpdateState.idle;
+
+  @override
+  RemoteSyncAccount get remoteSyncAccount => RemoteSyncAccount(
+    baseUri: Uri.parse('https://sync.example.com'),
+    accountId: 'acct_test',
+    deviceId: 'device_test',
+    deviceName: 'Windows',
+    deviceToken: 'test-device-token-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    keyEnvelope: RemoteSyncKeyEnvelope(
+      kdf: KdfConfig(
+        memoryKiB: minVaultKdfMemoryKiB,
+        iterations: 1,
+        parallelism: 1,
+        salt: Uint8List(vaultKdfSaltLength),
+      ),
+      wrappedSyncDek: Uint8List.fromList(const [1, 2, 3]),
+      keyGeneration: 1,
+    ),
+    progress: RemoteSyncProgress(
+      revision: 3,
+      hash: List.filled(64, 'a').join(),
+    ),
+  );
+
+  @override
+  bool get remoteSyncReady => true;
+
+  @override
+  VpsUpdateState get vpsUpdateState => _updateState;
+
+  @override
+  Future<VpsUpdateState> checkVpsUpdate() async {
+    _updateState = VpsUpdateState(
+      phase: VpsUpdatePhase.updateAvailable,
+      serverVersion: '0.1.0',
+      latestVersion: '0.2.0',
+      releaseUrl:
+          'https://github.com/boostemotion/codebook/releases/tag/vps-v0.2.0',
+      checkedAt: DateTime(2026, 11, 29),
+    );
+    notifyListeners();
+    return _updateState;
   }
 }
 

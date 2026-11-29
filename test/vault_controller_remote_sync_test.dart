@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cipherbook/models/remote_sync_models.dart';
 import 'package:cipherbook/models/vault_models.dart';
+import 'package:cipherbook/models/vps_update_models.dart';
 import 'package:cipherbook/services/clipboard_service.dart';
 import 'package:cipherbook/services/crypto_service.dart';
 import 'package:cipherbook/services/device_key_store.dart';
@@ -18,6 +19,7 @@ import 'package:cipherbook/services/remote_sync_crypto_service.dart';
 import 'package:cipherbook/services/remote_sync_service.dart';
 import 'package:cipherbook/services/remote_sync_state_store.dart';
 import 'package:cipherbook/services/vault_repository.dart';
+import 'package:cipherbook/services/vps_release_service.dart';
 import 'package:cipherbook/state/vault_controller.dart';
 
 void main() {
@@ -273,6 +275,59 @@ void main() {
     expect(server.uploadCalls, uploadsBefore);
     expect(server.head.revision, 1);
   });
+
+  test('checks the deployed and latest stable VPS versions', () async {
+    final server = _MemoryRemoteServer()
+      ..serverInfo = const RemoteSyncServerInfo(
+        name: 'cipherbookd-test',
+        version: '0.1.0',
+        protocolVersion: remoteSyncProtocolVersion,
+        maxBlobBytes: remoteSyncMaxDocumentBytes,
+      );
+    final releaseProvider = _FakeVpsReleaseProvider(
+      const VpsReleaseInfo(
+        tagName: 'vps-v0.2.0',
+        version: '0.2.0',
+        pageUrl:
+            'https://github.com/boostemotion/codebook/releases/tag/vps-v0.2.0',
+      ),
+    );
+    final controller = _controller(
+      server: server,
+      repository: _MemoryVaultRepository(),
+      deviceKeyStore: _MemoryDeviceKeyStore(),
+      vpsReleaseProvider: releaseProvider,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.bootstrap();
+    expect((await controller.createVault('shared-password')).succeeded, isTrue);
+    expect(
+      (await controller.configureRemoteSync(
+        baseUri: _baseUri,
+        bootstrapToken: _MemoryRemoteServer.bootstrapToken,
+        password: 'shared-password',
+        displayName: 'Shared Vault',
+        deviceName: 'Windows',
+      )).succeeded,
+      isTrue,
+    );
+
+    final available = await controller.checkVpsUpdate();
+    expect(available.phase, VpsUpdatePhase.updateAvailable);
+    expect(available.serverVersion, '0.1.0');
+    expect(available.latestVersion, '0.2.0');
+
+    server.serverInfo = const RemoteSyncServerInfo(
+      name: 'cipherbookd-test',
+      version: '0.2.0',
+      protocolVersion: remoteSyncProtocolVersion,
+      maxBlobBytes: remoteSyncMaxDocumentBytes,
+    );
+    final current = await controller.checkVpsUpdate();
+    expect(current.phase, VpsUpdatePhase.upToDate);
+    expect(controller.vpsUpdateState.phase, VpsUpdatePhase.upToDate);
+  });
 }
 
 final Uri _baseUri = Uri.parse('http://127.0.0.1:8787');
@@ -281,6 +336,7 @@ VaultController _controller({
   required _MemoryRemoteServer server,
   required _MemoryVaultRepository repository,
   required _MemoryDeviceKeyStore deviceKeyStore,
+  VpsReleaseProvider? vpsReleaseProvider,
 }) {
   final remoteCrypto = RemoteSyncCryptoService(
     keyDeriver: _testRemoteKeyDeriver,
@@ -292,6 +348,7 @@ VaultController _controller({
     deviceKeyStore: deviceKeyStore,
     passwordGeneratorService: PasswordGeneratorService(random: Random(4)),
     clipboardService: _MemoryClipboardService(),
+    vpsReleaseProvider: vpsReleaseProvider ?? _FakeVpsReleaseProvider(null),
     remoteSyncService: RemoteSyncService(
       stateStore: MemoryRemoteSyncStateStore(),
       cryptoService: remoteCrypto,
@@ -324,6 +381,12 @@ class _MemoryRemoteServer implements RemoteSyncApi {
   int _nextDevice = 1;
   int uploadCalls = 0;
   RemoteSyncHead head = RemoteSyncHead.empty;
+  RemoteSyncServerInfo serverInfo = const RemoteSyncServerInfo(
+    name: 'cipherbookd-test',
+    version: 'test',
+    protocolVersion: remoteSyncProtocolVersion,
+    maxBlobBytes: remoteSyncMaxDocumentBytes,
+  );
   Completer<void>? _headGate;
   Completer<void>? _headStarted;
 
@@ -341,13 +404,7 @@ class _MemoryRemoteServer implements RemoteSyncApi {
   }
 
   @override
-  Future<RemoteSyncServerInfo> getServerInfo() async =>
-      const RemoteSyncServerInfo(
-        name: 'cipherbookd-test',
-        version: 'test',
-        protocolVersion: remoteSyncProtocolVersion,
-        maxBlobBytes: remoteSyncMaxDocumentBytes,
-      );
+  Future<RemoteSyncServerInfo> getServerInfo() async => serverInfo;
 
   @override
   Future<RemoteSyncBootstrapResult> bootstrap({
@@ -676,4 +733,13 @@ bool _sameBytes(List<int> left, List<int> right) {
     }
   }
   return true;
+}
+
+class _FakeVpsReleaseProvider implements VpsReleaseProvider {
+  _FakeVpsReleaseProvider(this.release);
+
+  final VpsReleaseInfo? release;
+
+  @override
+  Future<VpsReleaseInfo?> latestStableRelease() async => release;
 }

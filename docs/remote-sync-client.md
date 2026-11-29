@@ -12,7 +12,8 @@ Flutter 客户端已经实现可由 Windows / Android 共用的 VPS 同步核心
 - 锁定、快速解锁、本地保存失败、revision 回退和已知 revision 被改写时的防护。
 
 Prism UI 已提供 VPS 创建账号、配对加入、解锁同步密钥、立即同步、自动同步、配对码和设备撤销
-入口。真实 VPS + Windows + Android 端到端验收尚未完成，因此远程同步仍应视为开发中的可选能力。
+入口，并可手动检测服务端是否有新的稳定 GitHub Release。真实 VPS + Windows + Android
+端到端验收尚未完成，因此远程同步仍应视为开发中的可选能力。
 
 `VaultController` 只有在构造时显式注入 `RemoteSyncService` 才启用远程状态读写；正式应用入口
 现在使用 `FileRemoteSyncStateStore` 注入该服务。未配置远程同步时不会发起 VPS 网络请求；已配置
@@ -166,12 +167,25 @@ context, accountId, keyGeneration, revision, parentHash
 
 自动同步失败只记录远程同步错误，不会把本地密码库变成不可用状态。
 
+## VPS 版本检测
+
+“检测更新”只在用户点击时发起两项请求：
+
+1. 从当前设备已配置的 VPS 读取公开的 `/v1/server-info`，取得实际运行版本；
+2. 从 GitHub Releases 列表筛选稳定、非草稿、非预发布的 `vps-vMAJOR.MINOR.PATCH` 标签，
+   按语义版本比较而不是按字符串排序。
+
+同步卡片用一行显示“已是最新”“可升级到 X.Y.Z”或检测失败，不会后台轮询 GitHub，也不会把
+GitHub token 或 VPS 设备 token 发给 GitHub。发现新版本后，客户端只给出提示；服务器升级仍由
+VPS 上的 `cipherbookd-update` 执行。客户端不开放远程停止服务、替换二进制或执行 migration 的入口。
+
 ## 当前限制
 
 - 配对接口要求本机先建立并解锁一个本地密码库，因为设备凭据需要当前会话 KEK 保护；
 - 没有真实 VPS、Windows、Android 端到端验收；
 - 没有 revision 保留策略、blob 垃圾回收或管理员恢复；
 - 自动同步依赖应用前台且已解锁；
+- 版本检测依赖 GitHub API 的匿名额度，频繁检测可能得到临时限流提示；
 - 公网必须使用 HTTPS，loopback HTTP 只供本地开发；
 - 未经过独立安全审计。
 
@@ -184,6 +198,7 @@ flutter test --no-pub test\remote_sync_state_store_test.dart
 flutter test --no-pub test\remote_sync_client_test.dart
 flutter test --no-pub test\remote_sync_service_test.dart
 flutter test --no-pub test\vault_controller_remote_sync_test.dart
+flutter test --no-pub test\vps_release_service_test.dart
 ```
 
 针对真实运行中的本地或测试 VPS，可运行：

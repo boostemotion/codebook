@@ -3,6 +3,9 @@ param(
     [ValidateSet('amd64', 'arm64')]
     [string[]]$Architecture = @('amd64', 'arm64'),
 
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$Version = '0.2.0',
+
     [string]$OutputDirectory = ''
 )
 
@@ -33,11 +36,12 @@ try {
     foreach ($targetArchitecture in $Architecture) {
         $env:GOARCH = $targetArchitecture
         $artifact = Join-Path $OutputDirectory "cipherbookd-linux-$targetArchitecture"
+        $ldflags = "-s -w -X github.com/boostemotion/codebook/vps/internal/config.Version=$Version"
 
         & $goExecutable build `
             -trimpath `
             -buildvcs=false `
-            -ldflags '-s -w' `
+            -ldflags $ldflags `
             -o $artifact `
             ./cmd/cipherbookd
 
@@ -53,6 +57,24 @@ try {
             Bytes        = $file.Length
             SHA256       = $hash.Hash
         }
+    }
+
+    $checksumPath = Join-Path $OutputDirectory 'SHA256SUMS'
+    $checksumLines = foreach ($targetArchitecture in $Architecture) {
+        $artifactName = "cipherbookd-linux-$targetArchitecture"
+        $artifactPath = Join-Path $OutputDirectory $artifactName
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifactPath).Hash.ToLowerInvariant()
+        "$hash  $artifactName"
+    }
+    [System.IO.File]::WriteAllLines(
+        $checksumPath,
+        [string[]]$checksumLines,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+
+    $updaterSource = Join-Path $PSScriptRoot 'update-cipherbookd.sh'
+    if (Test-Path -LiteralPath $updaterSource) {
+        Copy-Item -LiteralPath $updaterSource -Destination (Join-Path $OutputDirectory 'update-cipherbookd.sh') -Force
     }
 }
 finally {

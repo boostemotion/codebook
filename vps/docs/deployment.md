@@ -138,9 +138,68 @@ curl --fail --silent --show-error https://sync.example.com/v1/server-info
 初始化凭据只用于创建第一个账号。账号创建完成后接口会返回 `account_exists`，仍应把该值保存在
 受控位置，避免误操作全新数据目录时重复初始化。
 
-## 7. 升级
+## 7. 从 GitHub 升级
 
-SQLite migration 在启动时自动执行：
+`vps-v0.2.0` 起，服务端二进制和更新器由 GitHub Release 发布。首次从旧版本升级时安装一次更新器：
+
+```bash
+sudo curl \
+  --fail \
+  --location \
+  --output /usr/local/sbin/cipherbookd-update \
+  https://github.com/boostemotion/codebook/releases/download/vps-v0.2.0/update-cipherbookd.sh
+sudo chmod 0755 /usr/local/sbin/cipherbookd-update
+```
+
+之后不再需要手动上传二进制：
+
+```bash
+sudo cipherbookd-update --check
+sudo cipherbookd-update
+```
+
+更新器会：
+
+- 从 GitHub Releases 查找最新的稳定 `vps-vX.Y.Z`；
+- 按 `uname -m` 选择 Linux `amd64` 或 `arm64`；
+- 下载二进制和 `SHA256SUMS`，校验通过后才修改服务；
+- 停止 `cipherbookd`，备份二进制到 `/var/backups/cipherbook`；
+- 备份完整 `/var/lib/cipherbook` 后才启动新版本；
+- 等待 `/healthz` 返回目标版本，失败时恢复旧二进制和旧数据目录。
+
+环境文件 `/etc/cipherbook/cipherbookd.env` 和其中的 `CIPHERBOOK_TOKEN_PEPPER` 不会被替换。
+默认不允许降级；需要安装指定版本时使用：
+
+```bash
+sudo cipherbookd-update --tag vps-v0.2.0
+```
+
+无人值守调用可使用 `--yes`。更新器会拒绝并发执行，并保留成功升级前的数据和二进制备份。
+
+Windows / Android 的“VPS 远程同步”页面提供“检测更新”，但只读取版本并提示。客户端不会远程
+执行服务器升级，实际升级始终在 VPS 上运行。
+
+### 可选自动更新
+
+仓库提供默认未启用的每日 systemd timer：
+
+```bash
+sudo install -o root -g root -m 0644 \
+  cipherbookd-update.service \
+  /etc/systemd/system/cipherbookd-update.service
+sudo install -o root -g root -m 0644 \
+  cipherbookd-update.timer \
+  /etc/systemd/system/cipherbookd-update.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now cipherbookd-update.timer
+```
+
+timer 每天执行 `cipherbookd-update --yes`。涉及数据库 migration 的升级仍保留同样的数据备份和
+启动失败回滚；需要严格人工窗口时不要启用 timer。
+
+### 手动恢复流程
+
+如果更新器自身不可用，仍可手工升级或恢复。SQLite migration 在启动时自动执行：
 
 ```bash
 sudo systemctl stop cipherbookd
@@ -149,7 +208,8 @@ sudo systemctl start cipherbookd
 sudo systemctl status cipherbookd --no-pager
 ```
 
-升级前先做一次离线备份。降级不保证可用，因为旧二进制不会自动回滚已执行的新 migration。
+降级不保证可用，因为旧二进制不会反向执行已完成的 migration。优先使用更新器创建的成对数据和
+二进制备份，并保持目录权限与 `CIPHERBOOK_TOKEN_PEPPER` 不变。
 
 ## 8. 离线备份
 

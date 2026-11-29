@@ -7,6 +7,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../../models/remote_sync_models.dart';
+import '../../models/vps_update_models.dart';
 import '../../state/vault_controller.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
@@ -185,6 +186,11 @@ class _RemoteSyncConfiguredBody extends StatelessWidget {
           label:
               '${account.deviceName} · 版本 ${account.progress.revision} · 信封 ${account.keyEnvelope.envelopeRevision}',
         ),
+        const SizedBox(height: CipherbookVisualTokens.space8),
+        _VpsUpdateStatusLine(
+          state: controller.vpsUpdateState,
+          onCheck: () => unawaited(controller.checkVpsUpdate()),
+        ),
         if (lastResult != null && !controller.remoteSyncReady) ...[
           const SizedBox(height: CipherbookVisualTokens.space8),
           _RemoteSyncNotice(
@@ -279,6 +285,69 @@ class _RemoteSyncConfiguredBody extends StatelessWidget {
       return '本机更新已上传。';
     }
     return '当前已是最新版本。';
+  }
+}
+
+class _VpsUpdateStatusLine extends StatelessWidget {
+  const _VpsUpdateStatusLine({required this.state, required this.onCheck});
+
+  final VpsUpdateState state;
+  final VoidCallback onCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = _labelAndColor(context);
+    final status = Row(
+      children: [
+        GlyphIcon(
+          state.hasUpdate ? VaultGlyphs.sync : VaultGlyphs.shield,
+          size: 15,
+        ),
+        const SizedBox(width: CipherbookVisualTokens.space8),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyle.footnote.of(context).copyWith(color: color),
+          ),
+        ),
+        const SizedBox(width: CipherbookVisualTokens.space8),
+        TextButton.icon(
+          key: const ValueKey('prism-remote-sync-check-update'),
+          onPressed: state.isChecking ? null : onCheck,
+          icon: const GlyphIcon(VaultGlyphs.sync, size: 15),
+          label: Text(state.isChecking ? '检测中' : '检测更新'),
+        ),
+      ],
+    );
+    final detail = state.error ?? state.releaseUrl;
+    if (detail == null || detail.isEmpty) {
+      return status;
+    }
+    return Tooltip(message: detail, child: status);
+  }
+
+  (String, Color) _labelAndColor(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return switch (state.phase) {
+      VpsUpdatePhase.idle => ('服务端版本尚未检测', colorScheme.onSurfaceVariant),
+      VpsUpdatePhase.checking => ('正在读取服务端版本…', colorScheme.onSurfaceVariant),
+      VpsUpdatePhase.upToDate => (
+        '服务端 ${state.serverVersion} · 已是最新',
+        CipherbookVisualTokens.success,
+      ),
+      VpsUpdatePhase.updateAvailable => (
+        '服务端 ${state.serverVersion} · 可升级到 ${state.latestVersion}',
+        CipherbookVisualTokens.warning,
+      ),
+      VpsUpdatePhase.failed => (
+        state.serverVersion == null
+            ? '服务端更新检测失败'
+            : '服务端 ${state.serverVersion} · 更新检测失败',
+        CipherbookVisualTokens.danger,
+      ),
+    };
   }
 }
 

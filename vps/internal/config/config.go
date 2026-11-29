@@ -10,10 +10,12 @@ import (
 )
 
 const (
-	Version           = "0.1.0"
 	DefaultListenAddr = "127.0.0.1:8787"
 	DefaultMaxBlob    = 16 * 1024 * 1024
 )
+
+// Version is overridden at build time through -ldflags for release binaries.
+var Version = "0.2.0"
 
 type Config struct {
 	ListenAddr     string

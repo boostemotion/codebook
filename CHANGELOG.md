@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- VPS 服务端新增 GitHub Release 发布链路与 `cipherbookd-update` 升级脚本：自动选择 Linux
+  `amd64` / `arm64`，校验 SHA-256，升级前备份二进制和数据目录，启动失败时自动回滚。
+- Windows / Android 的“VPS 远程同步”卡片新增手动“检测更新”，同时读取当前服务端版本和
+  GitHub 最新的稳定 `vps-v*` Release；客户端只提示，不远程执行服务器升级。
 - 新增 Manifest V3 浏览器扩展工程：Chrome / Edge 可直连 Cipherbook VPS，以只读设备解密密码库并填充用户名、密码和 TOTP。
 - 新增本地 Passkey PRF 快速解锁；Windows Hello / Touch ID 只解开本机缓存的设备令牌与同步密钥。
 - VPS 设备增加 `desktop:full` / `vault:read` 能力：旧客户端保持兼容，浏览器设备禁止上传 revision、创建配对码和撤销其他设备。

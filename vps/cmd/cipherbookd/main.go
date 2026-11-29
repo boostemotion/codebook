@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,6 +20,13 @@ import (
 )
 
 func main() {
+	showVersion := flag.Bool("version", false, "print the cipherbookd version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("cipherbookd %s\n", config.Version)
+		return
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))

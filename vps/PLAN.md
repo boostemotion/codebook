@@ -1,6 +1,6 @@
 # Cipherbook VPS 服务端完成计划
 
-- 状态：服务端 M0-M4 和客户端 Prism UI 完成，真实设备端到端验收进行中
+- 状态：服务端 M0-M4、客户端 Prism UI、GitHub Release 更新链路完成，真实设备端到端验收进行中
 - 计划日期：2026-11-16
 - 首版服务名：`cipherbookd`
 

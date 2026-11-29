@@ -16,6 +16,9 @@ Flutter Windows / Android 共用的客户端同步 core、`VaultController` 接�
 - 主密码修改后的 key envelope 轮换，复用同一 `syncDEK` 并递增 `envelopeRevision`；
 - 内容寻址 blob 存储、SQLite WAL、幂等上传和请求大小限制；
 - 纯 Go SQLite，Windows 可交叉编译 Linux `amd64` / `arm64` 静态二进制；
+- `vps-vX.Y.Z` Tag 触发 GitHub Release，自动发布静态二进制、校验文件与更新脚本；
+- `cipherbookd-update` 从 GitHub Release 下载、校验、备份、升级并在启动失败时回滚；
+- Flutter 同步页可手动检测当前 VPS 版本与最新稳定 Release；
 - systemd、环境文件、HTTPS 反向代理和离线备份示例。
 - Flutter 客户端已实现 key envelope、远程 revision 加解密、双向 merge、冲突重试、
   锁定期中止、快速解锁后的本机 `syncDEK` 缓存和设备撤销。
@@ -79,6 +82,17 @@ go vet ./...
 
 构建产物位于 `vps/dist/`，不会提交到 Git。
 
+发布时创建 `vps-vX.Y.Z` Tag，例如：
+
+```powershell
+git tag vps-v0.2.0
+git push origin vps-v0.2.0
+```
+
+GitHub Actions 会测试服务端、运行更新脚本测试，并发布
+`cipherbookd-linux-amd64`、`cipherbookd-linux-arm64`、`SHA256SUMS` 和
+`update-cipherbookd.sh`。
+
 ## 文档
 
 - [`PLAN.md`](PLAN.md)：完整架构、阶段、验收和安全边界；
@@ -86,6 +100,8 @@ go vet ./...
 - [`docs/deployment.md`](docs/deployment.md)：Linux 安装、systemd、HTTPS、升级和备份；
 - [`config.example.env`](config.example.env)：本地与生产环境变量模板；
 - [`systemd/cipherbookd.service`](systemd/cipherbookd.service)：首版 systemd unit。
+- [`systemd/cipherbookd-update.timer`](systemd/cipherbookd-update.timer)：可选的每日自动升级；
+- [`scripts/update-cipherbookd.sh`](scripts/update-cipherbookd.sh)：带校验与回滚的 GitHub Release 更新器。
 
 ## 当前限制
 

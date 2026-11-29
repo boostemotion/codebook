@@ -88,7 +88,7 @@ Returns `200` when the SQLite connection is usable, otherwise `503`.
 ```json
 {
   "status": "ok",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
 ```
 
@@ -99,7 +99,7 @@ Returns protocol and size limits without requiring authentication.
 ```json
 {
   "name": "cipherbookd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocolVersion": 1,
   "maxBlobBytes": 16777216
 }
