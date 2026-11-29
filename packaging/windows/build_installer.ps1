@@ -6,15 +6,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $pubspec = Get-Content -LiteralPath (Join-Path $RepositoryRoot 'pubspec.yaml') -Raw
-$versionMatch = [regex]::Match($pubspec, '(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$')
+$versionMatch = [regex]::Match($pubspec, '(?m)^version:\s*(\d+\.\d+\.\d+)(?:\+\d+)?\s*$')
 if (-not $versionMatch.Success) {
-    throw 'pubspec.yaml must declare version: major.minor.patch+build.'
+    throw 'pubspec.yaml must declare a semantic version such as 1.6.2.'
 }
 $appVersion = $versionMatch.Groups[1].Value
-$buildNumber = $versionMatch.Groups[2].Value
 
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-    $OutputPath = Join-Path $RepositoryRoot "dist\Cipherbook-$appVersion+$buildNumber-windows-setup.exe"
+    $OutputPath = Join-Path $RepositoryRoot "dist\Cipherbook-$appVersion-windows-setup.exe"
 }
 
 $releasePath = Join-Path $RepositoryRoot 'build\windows\x64\runner\Release'
@@ -30,8 +29,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $releasePath 'cipherbook.exe'))) {
 $binaryVersion = (Get-Item -LiteralPath (Join-Path $releasePath 'cipherbook.exe')).VersionInfo
 if ($binaryVersion.FileMajorPart -ne [int]$appVersion.Split('.')[0] -or
     $binaryVersion.FileMinorPart -ne [int]$appVersion.Split('.')[1] -or
-    $binaryVersion.FileBuildPart -ne [int]$appVersion.Split('.')[2] -or
-    $binaryVersion.FilePrivatePart -ne [int]$buildNumber) {
+    $binaryVersion.FileBuildPart -ne [int]$appVersion.Split('.')[2]) {
     throw 'Windows release version does not match pubspec.yaml. Rebuild before packaging.'
 }
 if (-not (Test-Path -LiteralPath $iexpressPath)) {

@@ -49,6 +49,7 @@ class _CipherbookItemEditorState extends State<_CipherbookItemEditor> {
   late final TextEditingController _notesController;
   late String? _selectedCategoryId;
   bool _obscurePassword = true;
+  int _generatedPasswordLength = 20;
   bool _saving = false;
   String? _error;
 
@@ -176,6 +177,44 @@ class _CipherbookItemEditorState extends State<_CipherbookItemEditor> {
                           ),
                         ),
                       ),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: CipherbookVisualTokens.space4,
+                        runSpacing: CipherbookVisualTokens.space4,
+                        children: [
+                          Text(
+                            '长度',
+                            style: AppTextStyle.footnote
+                                .of(context)
+                                .copyWith(
+                                  color: context.colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                          for (final length in const [16, 20, 24, 32])
+                            _PasswordLengthChoice(
+                              key: ValueKey(
+                                'prism-password-editor-generator-length-$length',
+                              ),
+                              length: length,
+                              selected: _generatedPasswordLength == length,
+                              onPressed: _saving
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _generatedPasswordLength = length;
+                                      });
+                                    },
+                            ),
+                          TextButton(
+                            key: const ValueKey(
+                              'prism-password-editor-generate',
+                            ),
+                            onPressed: _saving ? null : _generatePassword,
+                            child: const Text('生成密码'),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 10),
                       TextField(
                         key: const ValueKey('prism-password-editor-url'),
@@ -270,6 +309,16 @@ class _CipherbookItemEditorState extends State<_CipherbookItemEditor> {
     );
   }
 
+  void _generatePassword() {
+    final generated = widget.controller.generatePassword(
+      length: _generatedPasswordLength,
+    );
+    _passwordController.value = TextEditingValue(
+      text: generated,
+      selection: TextSelection.collapsed(offset: generated.length),
+    );
+  }
+
   Future<void> _save() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -306,6 +355,47 @@ class _CipherbookItemEditorState extends State<_CipherbookItemEditor> {
       _saving = false;
       _error = result.error?.toString() ?? '保存失败。';
     });
+  }
+}
+
+class _PasswordLengthChoice extends StatelessWidget {
+  const _PasswordLengthChoice({
+    super.key,
+    required this.length,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final int length;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return PressSurface(
+      fill: selected ? CipherbookVisualTokens.accentSoft : Colors.transparent,
+      shape: AppShape.all(CipherbookVisualTokens.radiusControl),
+      side: selected
+          ? CipherbookVisualTokens.accentBorderSide
+          : CipherbookVisualTokens.borderSide,
+      foreground: selected ? colorScheme.primary : colorScheme.onSurface,
+      padding: const EdgeInsets.symmetric(
+        horizontal: CipherbookVisualTokens.space8,
+        vertical: CipherbookVisualTokens.space4,
+      ),
+      minimum: const BoxConstraints(minHeight: 32, minWidth: 36),
+      tapTarget: Size.zero,
+      selected: selected,
+      onPressed: onPressed,
+      child: Text(
+        '$length',
+        textAlign: TextAlign.center,
+        style: AppTextStyle.footnote
+            .of(context, emphasized: selected)
+            .copyWith(color: colorScheme.primary),
+      ),
+    );
   }
 }
 

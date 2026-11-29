@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:cipherbook/models/vault_models.dart';
 import 'package:cipherbook/presentation/app/cipherbook_prism_app.dart';
 import 'package:cipherbook/presentation/shell/cipherbook_navigation.dart';
+import 'package:cipherbook/presentation/shell/cipherbook_shell_chrome.dart';
 import 'package:cipherbook/presentation/theme/cipherbook_visual_tokens.dart';
 import 'package:cipherbook/presentation/vault/vault_page.dart';
 import 'package:cipherbook/presentation/vault/vault_query.dart';
@@ -172,6 +173,240 @@ void main() {
     expect(find.text('密码库'), findsNothing);
     expect(find.text('本地加密 · 不上传云端'), findsNothing);
   });
+
+  testWidgets('password rows support right-click delete and recycle restore', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+    await controller.addOrUpdateItem(
+      title: '待删除条目',
+      username: 'delete@example.com',
+      password: 'password',
+      url: '',
+      notes: '',
+      tags: const [],
+    );
+    final item = controller.vaultData.activeItems.single;
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部密码').first);
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(ValueKey('prism-vault-entry-${item.id}'));
+    await tester.tap(row, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('查看详情'), findsOneWidget);
+    expect(find.text('移到回收站'), findsOneWidget);
+
+    await tester.tap(find.text('移到回收站'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('prism-password-delete-confirm')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('prism-password-delete-confirm-submit')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.vaultData.activeItems, isEmpty);
+    expect(controller.vaultData.deletedItems.single.id, item.id);
+
+    await tester.tap(find.byKey(const ValueKey('prism-vault-filter-deleted')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('prism-detail-restore')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-detail-delete-permanent')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('prism-detail-restore')));
+    await tester.pumpAndSettle();
+    expect(controller.vaultData.activeItems.single.id, item.id);
+    expect(controller.vaultData.deletedItems, isEmpty);
+
+    debugDefaultTargetPlatformOverride = null;
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('password details expose delete on a phone', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+    await controller.addOrUpdateItem(
+      title: '手机待删除',
+      username: 'mobile@example.com',
+      password: 'password',
+      url: '',
+      notes: '',
+      tags: const [],
+    );
+    final item = controller.vaultData.activeItems.single;
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部密码').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('prism-vault-entry-${item.id}')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('prism-detail-delete')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('prism-detail-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('prism-password-delete-confirm-submit')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.vaultData.activeItems, isEmpty);
+    expect(controller.vaultData.deletedItems.single.id, item.id);
+    expect(find.byKey(const ValueKey('prism-vault-detail-back')), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CipherbookVaultPage)),
+    );
+    expect(container.read(passwordDetailShellHiddenProvider), isFalse);
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a second right-click replaces the open menu at the new row', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+    await controller.addOrUpdateItem(
+      title: '第一项',
+      username: 'first@example.com',
+      password: 'password',
+      url: '',
+      notes: '',
+      tags: const [],
+    );
+    await controller.addOrUpdateItem(
+      title: '第二项',
+      username: 'second@example.com',
+      password: 'password',
+      url: '',
+      notes: '',
+      tags: const [],
+    );
+    final items = {
+      for (final item in controller.vaultData.activeItems) item.title: item,
+    };
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部密码').first);
+    await tester.pumpAndSettle();
+
+    final firstRow = find.byKey(
+      ValueKey('prism-vault-entry-${items['第一项']!.id}'),
+    );
+    final secondRow = find.byKey(
+      ValueKey('prism-vault-entry-${items['第二项']!.id}'),
+    );
+    await tester.tap(firstRow, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+
+    final menu = find.byType(PopupMenu);
+    expect(menu, findsOneWidget);
+    final firstMenuState = tester.state<State>(menu);
+    final menuRect = tester.getRect(menu);
+    final secondRowRect = tester.getRect(secondRow);
+    final targetPosition = <Offset>[
+      Offset(secondRowRect.left + 12, secondRowRect.center.dy),
+      Offset(secondRowRect.right - 12, secondRowRect.center.dy),
+    ].firstWhere((position) => !menuRect.contains(position));
+
+    await tester.tapAt(targetPosition, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+
+    final replacedMenu = find.byType(PopupMenu);
+    expect(replacedMenu, findsOneWidget);
+    expect(tester.state<State>(replacedMenu), isNot(same(firstMenuState)));
+
+    debugDefaultTargetPlatformOverride = null;
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'category password rows also expose desktop right-click actions',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+
+      final controller = _buildController();
+      addTearDown(controller.dispose);
+      await controller.bootstrap();
+      await controller.createVault('master-pass');
+      await controller.addCategory('工作');
+      await controller.addOrUpdateItem(
+        title: '分类右键条目',
+        username: 'category@example.com',
+        password: 'password',
+        url: '',
+        notes: '',
+        tags: const [],
+      );
+      final category = controller.vaultData.categories.single;
+      final item = controller.vaultData.activeItems.single;
+      await controller.assignItemToCategory(
+        itemId: item.id,
+        categoryId: category.id,
+      );
+
+      await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+      await tester.pumpAndSettle();
+      await _showCategories(tester);
+
+      await tester.tap(
+        find.byKey(ValueKey('prism-password-row-${item.id}')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('查看详情'), findsOneWidget);
+      expect(find.text('移到回收站'), findsOneWidget);
+
+      debugDefaultTargetPlatformOverride = null;
+      await controller.lock();
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('all passwords can change the password sort order', (
     tester,
@@ -489,6 +724,101 @@ void main() {
     expect(find.byKey(const ValueKey('prism-sync-secondary')), findsOneWidget);
     expect(find.byKey(const ValueKey('prism-sync-all')), findsNothing);
     expect(tester.takeException(), isNull);
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('VPS sync setup is reachable from the sync workspace', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').first);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('prism-remote-sync')), findsOneWidget);
+    final create = find.byKey(const ValueKey('prism-remote-sync-create'));
+    expect(create, findsOneWidget);
+    await tester.ensureVisible(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('prism-remote-setup-create')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('prism-remote-server')), findsOneWidget);
+    expect(find.byKey(const ValueKey('prism-remote-password')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-remote-bootstrap')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    final join = find.byKey(const ValueKey('prism-remote-sync-join'));
+    await tester.ensureVisible(join);
+    await tester.tap(join);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('prism-remote-setup-join')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('prism-remote-pairing-code')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('VPS sync controls remain usable on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').last);
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('prism-remote-sync'));
+    await tester.ensureVisible(panel);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final create = find.byKey(const ValueKey('prism-remote-sync-create'));
+    await tester.ensureVisible(create);
+    _expectMinHitTarget(tester, create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('prism-remote-setup-create')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
     await controller.lock();
     await tester.pumpAndSettle();
   });
@@ -1293,6 +1623,65 @@ void main() {
     expect(find.text(secret), findsNothing);
     expect(controller.vaultData.activeItems, isEmpty);
 
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('password editor generates a random password', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部密码').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('prism-vault-add-password')));
+    await tester.pumpAndSettle();
+
+    final lengthChoice = find.byKey(
+      const ValueKey('prism-password-editor-generator-length-20'),
+    );
+    final lengthText = tester.widget<Text>(
+      find.descendant(of: lengthChoice, matching: find.text('20')),
+    );
+    expect(
+      lengthText.style?.color,
+      Theme.of(tester.element(lengthChoice)).colorScheme.primary,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('prism-password-editor-generate')),
+    );
+    await tester.pump();
+
+    final passwordField = tester.widget<TextField>(
+      find.byKey(const ValueKey('prism-password-editor-password')),
+    );
+    final generated = passwordField.controller!.text;
+    expect(generated, hasLength(20));
+    expect(generated, matches(RegExp('[a-z]')));
+    expect(generated, matches(RegExp('[A-Z]')));
+    expect(generated, matches(RegExp('[2-9]')));
+    expect(generated, matches(RegExp(r'[!@#$%^&*()\-_=+\[\]{}?]')));
+
+    await tester.tap(
+      find.byKey(const ValueKey('prism-password-editor-generator-length-32')),
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('prism-password-editor-generate')),
+    );
+    await tester.pump();
+    expect(passwordField.controller!.text, hasLength(32));
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
     await controller.lock();
     await tester.pumpAndSettle();
   });

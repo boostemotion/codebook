@@ -3,7 +3,7 @@
 Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默认只以加密文件保存在当前设备，
 不需要账号、云端服务或自建后端；需要多设备协作时，可在同一局域网内验证共同主密码后双向合并。
 
-当前应用版本：`1.5.4+27`（以 [`pubspec.yaml`](pubspec.yaml) 为唯一来源）。
+当前应用版本：`1.6.6`（以 [`pubspec.yaml`](pubspec.yaml) 为唯一来源）。
 
 > 当前构建用于本地测试和自用验证。Android 仍使用 debug 签名，Windows 安装包尚无正式代码签名；
 > iOS 尚未提供官方构建或安装包。正式分发前请先阅读
@@ -12,11 +12,14 @@ Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默�
 ## 功能概览
 
 - 本地加密密码库：Argon2id + XChaCha20-Poly1305，主密码不会上传。
-- 登录项与安全笔记：新增、编辑、搜索、复制、收藏、文件夹和回收站；桌面端可直接拖动密码到分类。
+- 登录项与安全笔记：新增、编辑、搜索、复制、收藏、删除、文件夹和回收站；桌面端支持密码右键菜单，
+  也可直接拖动密码到分类。
 - TOTP：兼容已有验证器密钥和 `otpauth://totp` URI。
 - 加密备份：`.pwv` 导入、导出、导入预览和异常文件恢复。
 - 局域网同步：UDP 发现，验证共同主密码后收集并双向合并多台设备的数据。
   接收端完成合并后会显示同步成功提醒。
+- VPS 远程同步核心：自托管 Go 服务端、设备配对、加密 revision 和客户端控制器接口已实现；
+  主密码修改后的 key envelope 轮换和 Prism UI 入口也已实现；真实设备端到端验收仍待完成。
 - Bitwarden 数据桥接：未加密 JSON / CSV 导入导出、重复候选人工核验、来源 ID 回写，
   并可按 Bitwarden 基线只导出缺失条目。
 - 快速解锁：Android 强生物识别、Windows Hello；默认冷启动先验证一次主密码，也可逐设备开启
@@ -63,6 +66,9 @@ flutter run -d <device-id>
 - [`docs/development.md`](docs/development.md)：Windows、Android、测试和常见构建问题；
 - [`docs/release.md`](docs/release.md)：版本、构建、产物校验和正式发布阻断项；
 - [`docs/ios.md`](docs/ios.md)：iOS 未支持状态、所需工作和未来真机/上架路径；
+- [`vps/README.md`](vps/README.md)：开发中的自托管 VPS 同步服务端；
+- [`docs/remote-sync-client.md`](docs/remote-sync-client.md)：客户端远程同步密钥、文档和失败边界；
+- [`vps/docs/protocol-v1.md`](vps/docs/protocol-v1.md)：VPS 同步 HTTP 协议草案；
 - [`CONTRIBUTING.md`](CONTRIBUTING.md)：代码、测试、提交和 Pull Request 要求；
 - [`SECURITY.md`](SECURITY.md)：安全漏洞的私密报告方式。
 
@@ -88,6 +94,18 @@ flutter run -d <device-id>
 
 同步按条目 ID 和更新时间合并，并保留删除标记；它不是云同步，也不提供中心服务器冲突仲裁。
 Android 端依赖应用在前台且已解锁，锁定或进入后台后会停止监听。
+
+## VPS 远程同步（开发中）
+
+仓库的 [`vps/`](vps/) 目录已包含独立的 Go 服务端骨架：单账号多设备、一次性配对、设备撤销、
+不可变加密 revision、parent hash 乐观并发、SQLite WAL 和纯 Go 静态 Linux 构建。
+服务端只保存客户端生成的密文和不透明同步密钥信封，不接收主密码或明文密码条目。
+
+服务端、Flutter 远程同步 core、`VaultController` 接口和 Prism UI 已实现，并通过 mock 服务端
+测试覆盖双端合并、冲突、锁定、快速解锁、本地保存失败和设备撤销。真实
+Windows / Android / VPS 端到端验收仍待完成，因此实际应用目前仍以本地密码库和局域网同步为主。
+客户端格式见 [`docs/remote-sync-client.md`](docs/remote-sync-client.md)，协议、构建和部署边界见
+[`vps/README.md`](vps/README.md)。
 
 ## Bitwarden 数据交换
 
@@ -133,6 +151,7 @@ plugins/prism_ui/     Prism 组件、动效、形状和主题
 android/          Android 宿主、Keystore、Biometric 和网络桥接
 windows/          Windows 宿主、Windows Hello 和 DPAPI 桥接
 packaging/        Windows IExpress 安装器
+vps/              可选自托管远程同步服务端（Go，开发中）
 docs/             架构、前端、设计、安全、开发和发布文档
 test/             单元测试和 Flutter 流程测试
 tool/             调试种子、图标和本地工具脚本
@@ -164,7 +183,10 @@ flutter build windows --release --no-pub
 
 ## 当前限制
 
-- 当前没有云端同步、账号体系和后台常驻同步。
+- VPS 同步的 Flutter core、控制器和 Prism UI 已实现，但尚未完成真实设备联调、生产数据库迁移
+  和弱 VPS 长时间运行验证；当前不应把开发中的 `vps/` 能力描述为经过生产验证的云同步服务。
+- 旧的 VPS 开发数据库如果是在 key envelope 轮换字段加入前创建的，没有
+  `keyRotationVerifier`，需要重新初始化后才能轮换 envelope。
 - iOS 版本尚未工程化；Windows 不能直接完成 iOS 构建和签名，详见 [`docs/ios.md`](docs/ios.md)。
 - Bitwarden 桥接只覆盖登录项、安全笔记及已列出的字段，不支持加密 JSON、Passkey、附件、
   银行卡、身份资料、Collections、额外网址和任意自定义字段。

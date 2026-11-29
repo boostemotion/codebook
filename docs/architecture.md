@@ -6,7 +6,7 @@ Cipherbook 是本地优先的单机密码库。核心目标是：
 
 1. 没有云端账号时也能完整使用；
 2. 密码库文件离开设备前始终是加密文档；
-3. 多设备同步不依赖中心服务器；
+3. 局域网同步不依赖中心服务器；VPS 远程同步作为独立的可选能力；
 4. UI 不直接处理密钥、文件或网络协议；
 5. 加密、存储和同步失败时优先保留可用副本，不静默覆盖最后一个有效密码库。
 
@@ -25,6 +25,7 @@ Flutter UI
      -> VaultRepository
      -> ImportExportService / BitwardenInterchangeService
      -> LanSyncService / LanPairingStore
+     -> RemoteSyncService / RemoteSyncStateStore
      -> DeviceKeyStore / QuickUnlockPreferenceStore
 ```
 
@@ -52,7 +53,7 @@ Flutter UI
 - 快速解锁状态；
 - 单调递增的 session generation。
 
-锁定会清空条目、DEK、KEK 和局域网分享状态。异步操作在返回后必须通过
+锁定会清空条目、DEK、KEK、局域网分享状态和内存中的远程同步密钥。异步操作在返回后必须通过
 session generation 校验；如果在下载、保存或导入期间发生了锁定，旧会话的结果会被丢弃，
 不会把明文重新写回已锁定的控制器。
 
@@ -156,8 +157,16 @@ B 有而 A 没有的条目都可以进入最终合集。网络请求不在全局
 - Android 和 Windows 只保证应用前台且解锁时可用；
 - iOS 尚未实现本地网络权限和宿主集成；
 - 端口用于局域网，不应暴露到公网；
-- 当前没有中心服务器、远端冲突仲裁或跨网段穿透；
+- 局域网路径不依赖中心服务器，也没有为局域网同步提供远端冲突仲裁或跨网段穿透；
 - 同步上限为 16 MiB 加密文档。
+
+`vps/` 已开始实现可选的单账号 VPS 同步服务端，采用独立 Cipherbook 协议、不透明密钥信封和
+不可变加密 revision。Flutter 客户端已经有同名的 core 和 `VaultController` 接口：使用独立的
+远程同步盐和 `syncDEK`，不改变本地 `.pwv` 密钥体系；设备 token 与本机 `syncDEK` 缓存都由当前
+会话 KEK 包装。远端 merge 先通过本地保存，再允许上传；session generation 变化会中止未提交的
+远端写入。Prism UI 已提供 VPS 创建、配对、解锁、同步和设备管理入口；真实设备端到端验收仍在
+进行中。客户端格式见 [`remote-sync-client.md`](remote-sync-client.md)，协议和服务端状态见
+[`../vps/README.md`](../vps/README.md)。
 
 ## Bitwarden 桥接
 
@@ -211,6 +220,7 @@ Passkey、附件、银行卡、身份资料、Collections、密码历史和重�
 - 条目合并、导入计划或 revision 校验；
 - session generation、生命周期锁定和异步竞态；
 - 局域网认证和写入；
+- 远程 key envelope、revision、冲突、锁定竞态和设备撤销；
 - Bitwarden 文件格式或重复匹配规则。
 
 ## 修改规则

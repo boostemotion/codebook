@@ -5,6 +5,7 @@ import 'package:prism_ui/prism_ui.dart';
 import '../../models/vault_models.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
+import 'password_actions.dart';
 
 abstract final class CipherbookPasswordRowMetrics {
   static const double listHorizontalPadding = 16;
@@ -33,6 +34,8 @@ class CipherbookPasswordRow extends StatelessWidget {
     this.selected = false,
     this.showTrailing = true,
     this.stripUrlScheme = false,
+    this.contextMenuBuilder,
+    this.contextMenuLongPressEnabled = true,
   });
 
   final VaultItem item;
@@ -46,6 +49,8 @@ class CipherbookPasswordRow extends StatelessWidget {
   final bool selected;
   final bool showTrailing;
   final bool stripUrlScheme;
+  final PasswordContextMenuBuilder? contextMenuBuilder;
+  final bool contextMenuLongPressEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +67,7 @@ class CipherbookPasswordRow extends StatelessWidget {
     ].join(' · ');
     final leading = this.leading;
     final trailingPressed = onTrailingPressed ?? onPressed;
-    return Card(
+    final row = Card(
       isSelected: selected,
       onPressed: onPressed,
       shape: AppShape.all(CipherbookVisualTokens.radiusControl).copyWith(
@@ -156,6 +161,15 @@ class CipherbookPasswordRow extends StatelessWidget {
           ],
         ],
       ),
+    );
+    final menuBuilder = contextMenuBuilder;
+    if (menuBuilder == null) {
+      return row;
+    }
+    return ContextMenuRegion(
+      menuItems: menuBuilder(context, item),
+      enableLongPress: contextMenuLongPressEnabled,
+      child: row,
     );
   }
 }

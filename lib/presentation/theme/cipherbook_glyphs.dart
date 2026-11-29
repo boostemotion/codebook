@@ -134,6 +134,27 @@ abstract final class VaultGlyphs {
     ], role: GlyphRole.detail),
   ]);
 
+  static const restore = Glyph([
+    GlyphPolyline([
+      GlyphVertex(7, 8),
+      GlyphVertex(3.5, 8),
+      GlyphVertex(3.5, 4.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(4, 7.2),
+      GlyphVertex(6.2, 5),
+      GlyphVertex(9.5, 3.8),
+      GlyphVertex(13.2, 4.2),
+      GlyphVertex(16.3, 6.1),
+      GlyphVertex(18.4, 9.1),
+      GlyphVertex(18.8, 12.8),
+      GlyphVertex(17.5, 16),
+      GlyphVertex(14.8, 18.3),
+      GlyphVertex(11.2, 19),
+      GlyphVertex(7.8, 18.1),
+    ], role: GlyphRole.line),
+  ]);
+
   static const delete = Glyph([
     GlyphBox(6, 7, 18, 20.5, 2.2),
     GlyphPolyline([

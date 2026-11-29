@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../../models/vault_models.dart';
+import '../shared/password_actions.dart';
 import '../shared/password_list_row.dart';
 import '../theme/cipherbook_visual_tokens.dart';
 import 'category_workbench_tokens.dart';
@@ -141,6 +143,7 @@ class CategoryWorkbench extends StatelessWidget {
     required this.onItemSelected,
     required this.onItemDetails,
     required this.onItemEdit,
+    required this.passwordContextMenuBuilder,
     required this.onAssign,
     required this.onDragStarted,
     required this.onDragEnded,
@@ -175,6 +178,7 @@ class CategoryWorkbench extends StatelessWidget {
   final ValueChanged<VaultItem> onItemSelected;
   final ValueChanged<VaultItem> onItemDetails;
   final ValueChanged<VaultItem> onItemEdit;
+  final PasswordContextMenuBuilder passwordContextMenuBuilder;
   final CategoryAssignCallback onAssign;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
@@ -212,6 +216,7 @@ class CategoryWorkbench extends StatelessWidget {
             onCategorySelected: onCategorySelected,
             onUncategorizedSelected: onUncategorizedSelected,
             onItemSelected: onItemDetails,
+            passwordContextMenuBuilder: passwordContextMenuBuilder,
             onAssign: onAssign,
             onDragStarted: onDragStarted,
             onDragEnded: onDragEnded,
@@ -264,6 +269,7 @@ class CategoryWorkbench extends StatelessWidget {
                       onAllSelected: onAllSelected,
                       onItemSelected: onItemSelected,
                       onItemEdit: onItemEdit,
+                      passwordContextMenuBuilder: passwordContextMenuBuilder,
                       onDragStarted: onDragStarted,
                       onDragEnded: onDragEnded,
                     ),
@@ -413,6 +419,7 @@ class _NarrowCategoryWorkbench extends StatelessWidget {
     required this.onCategorySelected,
     required this.onUncategorizedSelected,
     required this.onItemSelected,
+    required this.passwordContextMenuBuilder,
     required this.onAssign,
     required this.onDragStarted,
     required this.onDragEnded,
@@ -443,6 +450,7 @@ class _NarrowCategoryWorkbench extends StatelessWidget {
   final ValueChanged<String> onCategorySelected;
   final VoidCallback onUncategorizedSelected;
   final ValueChanged<VaultItem> onItemSelected;
+  final PasswordContextMenuBuilder passwordContextMenuBuilder;
   final CategoryAssignCallback onAssign;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
@@ -591,6 +599,7 @@ class _NarrowCategoryWorkbench extends StatelessWidget {
               onAllSelected: onAllSelected,
               onSelected: onItemSelected,
               onActivated: onItemSelected,
+              passwordContextMenuBuilder: passwordContextMenuBuilder,
               onDragStarted: onDragStarted,
               onDragEnded: onDragEnded,
             ),
@@ -823,6 +832,7 @@ class _PasswordsWorkspace extends StatelessWidget {
     required this.onAllSelected,
     required this.onItemSelected,
     required this.onItemEdit,
+    required this.passwordContextMenuBuilder,
     required this.onDragStarted,
     required this.onDragEnded,
   });
@@ -849,6 +859,7 @@ class _PasswordsWorkspace extends StatelessWidget {
   final VoidCallback onAllSelected;
   final ValueChanged<VaultItem> onItemSelected;
   final ValueChanged<VaultItem> onItemEdit;
+  final PasswordContextMenuBuilder passwordContextMenuBuilder;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
 
@@ -965,6 +976,7 @@ class _PasswordsWorkspace extends StatelessWidget {
             onAllSelected: onAllSelected,
             onSelected: onItemSelected,
             onActivated: onItemEdit,
+            passwordContextMenuBuilder: passwordContextMenuBuilder,
             onDragStarted: onDragStarted,
             onDragEnded: onDragEnded,
           ),
@@ -1218,6 +1230,7 @@ class _PasswordList extends StatelessWidget {
     required this.onAllSelected,
     required this.onSelected,
     required this.onActivated,
+    required this.passwordContextMenuBuilder,
     required this.onDragStarted,
     required this.onDragEnded,
   });
@@ -1238,6 +1251,7 @@ class _PasswordList extends StatelessWidget {
   final VoidCallback onAllSelected;
   final ValueChanged<VaultItem> onSelected;
   final ValueChanged<VaultItem> onActivated;
+  final PasswordContextMenuBuilder passwordContextMenuBuilder;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
 
@@ -1274,6 +1288,7 @@ class _PasswordList extends StatelessWidget {
           showActionButton: showActionButton,
           onPressed: busy ? null : () => onSelected(item),
           onActivated: busy ? null : () => onActivated(item),
+          passwordContextMenuBuilder: passwordContextMenuBuilder,
           onDragStarted: onDragStarted,
           onDragEnded: onDragEnded,
         );
@@ -1293,6 +1308,7 @@ class _PasswordDragRow extends StatelessWidget {
     required this.showActionButton,
     required this.onPressed,
     required this.onActivated,
+    required this.passwordContextMenuBuilder,
     required this.onDragStarted,
     required this.onDragEnded,
   });
@@ -1306,12 +1322,18 @@ class _PasswordDragRow extends StatelessWidget {
   final bool showActionButton;
   final VoidCallback? onPressed;
   final VoidCallback? onActivated;
+  final PasswordContextMenuBuilder passwordContextMenuBuilder;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
 
   @override
   Widget build(BuildContext context) {
     final dragSupported = directDragEnabled || longPressDragEnabled;
+    final contextMenuEnabled =
+        enabled &&
+        !(longPressDragEnabled &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS));
     final row = CipherbookPasswordRow(
       item: item,
       categoryName: categoryName,
@@ -1331,6 +1353,10 @@ class _PasswordDragRow extends StatelessWidget {
             )
           : null,
       leadingTooltip: directDragEnabled ? '拖动密码到分类' : null,
+      contextMenuBuilder: contextMenuEnabled
+          ? passwordContextMenuBuilder
+          : null,
+      contextMenuLongPressEnabled: false,
     );
     final interactiveRow = onActivated == null
         ? row

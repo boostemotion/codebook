@@ -10,6 +10,7 @@ import '../../state/vault_controller.dart';
 import '../dashboard/dashboard_metrics.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
+import 'password_actions.dart';
 
 const _inlineCopyFeedbackDuration = Duration(milliseconds: 1800);
 const _copySuccessLabel = '已复制';
@@ -36,6 +37,7 @@ class PasswordInspector extends StatefulWidget {
     required this.onEdit,
     required this.onSelectItem,
     this.onMoved,
+    this.onItemRemoved,
   });
 
   final VaultController controller;
@@ -45,6 +47,7 @@ class PasswordInspector extends StatefulWidget {
   final VoidCallback? onEdit;
   final ValueChanged<VaultItem> onSelectItem;
   final VoidCallback? onMoved;
+  final VoidCallback? onItemRemoved;
 
   @override
   State<PasswordInspector> createState() => _PasswordInspectorState();
@@ -56,6 +59,7 @@ class _PasswordInspectorState extends State<PasswordInspector> {
   bool _totpVisible = false;
   bool _favoriteBusy = false;
   bool _moveBusy = false;
+  bool _lifecycleBusy = false;
   String? _feedback;
   bool _feedbackIsError = false;
   Timer? _feedbackTimer;
@@ -72,6 +76,7 @@ class _PasswordInspectorState extends State<PasswordInspector> {
       _totpVisible = false;
       _favoriteBusy = false;
       _moveBusy = false;
+      _lifecycleBusy = false;
       _feedbackTimer?.cancel();
       _inlineCopyTimer?.cancel();
       _feedback = null;
@@ -127,6 +132,90 @@ class _PasswordInspectorState extends State<PasswordInspector> {
           _favoriteBusy = false;
         });
       }
+    }
+  }
+
+  Future<void> _moveToRecycleBin() async {
+    if (_lifecycleBusy) {
+      return;
+    }
+    final onItemRemoved = widget.onItemRemoved;
+    setState(() {
+      _lifecycleBusy = true;
+      _feedback = null;
+    });
+    final changed = await movePasswordItemToRecycleBin(
+      context: context,
+      controller: widget.controller,
+      item: widget.item,
+    );
+    if (!mounted) {
+      if (changed) {
+        onItemRemoved?.call();
+      }
+      return;
+    }
+    setState(() {
+      _lifecycleBusy = false;
+    });
+    if (changed) {
+      onItemRemoved?.call();
+    }
+  }
+
+  Future<void> _restoreItem() async {
+    if (_lifecycleBusy) {
+      return;
+    }
+    final onItemRemoved = widget.onItemRemoved;
+    setState(() {
+      _lifecycleBusy = true;
+      _feedback = null;
+    });
+    final changed = await restorePasswordItem(
+      context: context,
+      controller: widget.controller,
+      item: widget.item,
+    );
+    if (!mounted) {
+      if (changed) {
+        onItemRemoved?.call();
+      }
+      return;
+    }
+    setState(() {
+      _lifecycleBusy = false;
+    });
+    if (changed) {
+      onItemRemoved?.call();
+    }
+  }
+
+  Future<void> _deletePermanently() async {
+    if (_lifecycleBusy) {
+      return;
+    }
+    final onItemRemoved = widget.onItemRemoved;
+    setState(() {
+      _lifecycleBusy = true;
+      _feedback = null;
+    });
+    final changed = await permanentlyDeletePasswordItem(
+      context: context,
+      controller: widget.controller,
+      item: widget.item,
+    );
+    if (!mounted) {
+      if (changed) {
+        onItemRemoved?.call();
+      }
+      return;
+    }
+    setState(() {
+      _lifecycleBusy = false;
+    });
+    if (changed) {
+      onItemRemoved?.call();
     }
   }
 
@@ -346,7 +435,11 @@ class _PasswordInspectorState extends State<PasswordInspector> {
                 spacing: CipherbookVisualTokens.space8,
                 runSpacing: CipherbookVisualTokens.space4,
                 children: [
-                  _buildCategoryEntry(context, categoryName),
+                  _buildCategoryEntry(
+                    context,
+                    categoryName,
+                    enabled: !item.isDeleted,
+                  ),
                   const _MetaDot(),
                   _MetaText(_kindLabel(item.kind)),
                 ],
@@ -357,33 +450,41 @@ class _PasswordInspectorState extends State<PasswordInspector> {
       ],
     );
 
-    final favoriteAction = _favoriteBusy ? null : _toggleFavorite;
+    final favoriteAction = _favoriteBusy || _lifecycleBusy
+        ? null
+        : _toggleFavorite;
     final headerCopyActive =
         _activeCopyFeedback == _CopyFeedbackTarget.headerPassword;
     final copyPasswordAction = item.password.isEmpty
         ? null
         : () => _copy(item.password, _CopyFeedbackTarget.headerPassword);
-    final editAction = _favoriteBusy || _moveBusy ? null : widget.onEdit;
+    final editAction =
+        item.isDeleted || _favoriteBusy || _moveBusy || _lifecycleBusy
+        ? null
+        : widget.onEdit;
     final actions = <Widget>[
-      OutlinedButton.icon(
-        key: ValueKey('$_prefix-favorite'),
-        onPressed: favoriteAction,
-        icon: GlyphIcon(
-          VaultGlyphs.favorite,
-          size: 16,
-          color: item.favorite ? colorScheme.primary : null,
-        ),
-        label: Text(item.favorite ? '取消收藏' : '收藏'),
-        style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
-          side: const WidgetStatePropertyAll(CipherbookVisualTokens.borderSide),
-          minimumSize: const Size(0, CipherbookVisualTokens.controlHeight),
-          padding: const EdgeInsets.symmetric(
-            horizontal: CipherbookVisualTokens.space12,
+      if (!item.isDeleted)
+        OutlinedButton.icon(
+          key: ValueKey('$_prefix-favorite'),
+          onPressed: favoriteAction,
+          icon: GlyphIcon(
+            VaultGlyphs.favorite,
+            size: 16,
+            color: item.favorite ? colorScheme.primary : null,
           ),
-          tapTargetSize: TapTargetSize.shrinkWrap,
+          label: Text(item.favorite ? '取消收藏' : '收藏'),
+          style: ButtonStyle(
+            foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
+            side: const WidgetStatePropertyAll(
+              CipherbookVisualTokens.borderSide,
+            ),
+            minimumSize: const Size(0, CipherbookVisualTokens.controlHeight),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CipherbookVisualTokens.space12,
+            ),
+            tapTargetSize: TapTargetSize.shrinkWrap,
+          ),
         ),
-      ),
       _InlineCopyFeedback(
         key: ValueKey('$_prefix-copy-password'),
         feedbackKey: ValueKey('$_prefix-inline-copy-header-password'),
@@ -423,14 +524,62 @@ class _PasswordInspectorState extends State<PasswordInspector> {
           ),
         ),
       ),
+      if (!item.isDeleted)
+        OutlinedButton.icon(
+          key: ValueKey('$_prefix-edit'),
+          onPressed: editAction,
+          icon: const GlyphIcon(VaultGlyphs.edit, size: 16),
+          label: const Text('编辑'),
+          style: ButtonStyle(
+            foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
+            side: const WidgetStatePropertyAll(
+              CipherbookVisualTokens.borderSide,
+            ),
+            minimumSize: const Size(0, CipherbookVisualTokens.controlHeight),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CipherbookVisualTokens.space12,
+            ),
+            tapTargetSize: TapTargetSize.shrinkWrap,
+          ),
+        ),
+      if (item.isDeleted)
+        OutlinedButton.icon(
+          key: ValueKey('$_prefix-restore'),
+          onPressed: _lifecycleBusy ? null : _restoreItem,
+          icon: const GlyphIcon(VaultGlyphs.restore, size: 16),
+          label: const Text('恢复'),
+          style: ButtonStyle(
+            foregroundColor: WidgetStatePropertyAll(colorScheme.primary),
+            side: const WidgetStatePropertyAll(
+              CipherbookVisualTokens.accentBorderSide,
+            ),
+            minimumSize: const Size(0, CipherbookVisualTokens.controlHeight),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CipherbookVisualTokens.space12,
+            ),
+            tapTargetSize: TapTargetSize.shrinkWrap,
+          ),
+        ),
       OutlinedButton.icon(
-        key: ValueKey('$_prefix-edit'),
-        onPressed: editAction,
-        icon: const GlyphIcon(VaultGlyphs.edit, size: 16),
-        label: const Text('编辑'),
+        key: ValueKey(
+          item.isDeleted ? '$_prefix-delete-permanent' : '$_prefix-delete',
+        ),
+        onPressed: _lifecycleBusy
+            ? null
+            : item.isDeleted
+            ? _deletePermanently
+            : _moveToRecycleBin,
+        icon: const GlyphIcon(VaultGlyphs.delete, size: 16),
+        label: Text(item.isDeleted ? '永久删除' : '删除'),
         style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
-          side: const WidgetStatePropertyAll(CipherbookVisualTokens.borderSide),
+          foregroundColor: WidgetStatePropertyAll(colorScheme.error),
+          side: WidgetStatePropertyAll(
+            BorderSide(
+              color: _lifecycleBusy
+                  ? colorScheme.outlineVariant
+                  : colorScheme.error.withValues(alpha: 0.55),
+            ),
+          ),
           minimumSize: const Size(0, CipherbookVisualTokens.controlHeight),
           padding: const EdgeInsets.symmetric(
             horizontal: CipherbookVisualTokens.space12,
@@ -465,16 +614,20 @@ class _PasswordInspectorState extends State<PasswordInspector> {
                         key: ValueKey('$_prefix-header-actions'),
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _HeaderIconAction(
-                            key: ValueKey('$_prefix-favorite'),
-                            tooltip: item.favorite ? '取消收藏' : '收藏',
-                            foreground: item.favorite
-                                ? colorScheme.primary
-                                : colorScheme.onSurface,
-                            icon: GlyphIcon(VaultGlyphs.favorite, size: 18),
-                            onPressed: favoriteAction,
-                          ),
-                          const SizedBox(width: CipherbookVisualTokens.space8),
+                          if (!item.isDeleted) ...[
+                            _HeaderIconAction(
+                              key: ValueKey('$_prefix-favorite'),
+                              tooltip: item.favorite ? '取消收藏' : '收藏',
+                              foreground: item.favorite
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
+                              icon: GlyphIcon(VaultGlyphs.favorite, size: 18),
+                              onPressed: favoriteAction,
+                            ),
+                            const SizedBox(
+                              width: CipherbookVisualTokens.space8,
+                            ),
+                          ],
                           _InlineCopyFeedback(
                             key: ValueKey('$_prefix-copy-password'),
                             feedbackKey: ValueKey(
@@ -502,12 +655,46 @@ class _PasswordInspectorState extends State<PasswordInspector> {
                             ),
                           ),
                           const SizedBox(width: CipherbookVisualTokens.space8),
+                          if (!item.isDeleted) ...[
+                            _HeaderIconAction(
+                              key: ValueKey('$_prefix-edit'),
+                              tooltip: '编辑',
+                              foreground: colorScheme.onSurface,
+                              icon: const GlyphIcon(VaultGlyphs.edit, size: 18),
+                              onPressed: editAction,
+                            ),
+                            const SizedBox(
+                              width: CipherbookVisualTokens.space8,
+                            ),
+                          ] else ...[
+                            _HeaderIconAction(
+                              key: ValueKey('$_prefix-restore'),
+                              tooltip: '恢复',
+                              foreground: colorScheme.primary,
+                              icon: const GlyphIcon(
+                                VaultGlyphs.restore,
+                                size: 18,
+                              ),
+                              onPressed: _lifecycleBusy ? null : _restoreItem,
+                            ),
+                            const SizedBox(
+                              width: CipherbookVisualTokens.space8,
+                            ),
+                          ],
                           _HeaderIconAction(
-                            key: ValueKey('$_prefix-edit'),
-                            tooltip: '编辑',
-                            foreground: colorScheme.onSurface,
-                            icon: const GlyphIcon(VaultGlyphs.edit, size: 18),
-                            onPressed: editAction,
+                            key: ValueKey(
+                              item.isDeleted
+                                  ? '$_prefix-delete-permanent'
+                                  : '$_prefix-delete',
+                            ),
+                            tooltip: item.isDeleted ? '永久删除' : '删除',
+                            foreground: colorScheme.error,
+                            icon: const GlyphIcon(VaultGlyphs.delete, size: 18),
+                            onPressed: _lifecycleBusy
+                                ? null
+                                : item.isDeleted
+                                ? _deletePermanently
+                                : _moveToRecycleBin,
                           ),
                         ],
                       ),
@@ -550,7 +737,11 @@ class _PasswordInspectorState extends State<PasswordInspector> {
     );
   }
 
-  Widget _buildCategoryEntry(BuildContext context, String categoryName) {
+  Widget _buildCategoryEntry(
+    BuildContext context,
+    String categoryName, {
+    required bool enabled,
+  }) {
     final colorScheme = context.colorScheme;
     final style = AppTextStyle.footnote
         .of(context)
@@ -567,7 +758,7 @@ class _PasswordInspectorState extends State<PasswordInspector> {
         ),
         minimum: const BoxConstraints(minHeight: 44),
         tapTarget: Size.zero,
-        onPressed: _moveBusy ? null : _showMovePicker,
+        onPressed: enabled && !_moveBusy ? _showMovePicker : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

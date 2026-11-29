@@ -12,6 +12,7 @@ import '../dashboard/dashboard_metrics.dart';
 import '../shell/cipherbook_shell_chrome.dart';
 import '../shared/cipherbook_page_scaffold.dart';
 import '../shared/password_detail_navigation.dart';
+import '../shared/password_actions.dart';
 import '../shared/password_inspector.dart';
 import '../shared/password_list_row.dart';
 import '../shared/sort_picker.dart';
@@ -142,6 +143,7 @@ class _CipherbookVaultPageState extends ConsumerState<CipherbookVaultPage> {
                           item: selectedItem,
                           onEdit: () =>
                               unawaited(_editItem(controller, selectedItem)),
+                          onItemRemoved: _clearSelectedItem,
                           onSelected: (item) =>
                               _selectItem(item, openMobileDetail: true),
                         ),
@@ -177,6 +179,13 @@ class _CipherbookVaultPageState extends ConsumerState<CipherbookVaultPage> {
                 onSort: () => unawaited(_chooseAllPasswordsSort(query.filter)),
                 onSelected: (item) =>
                     _selectItem(item, openMobileDetail: !wide),
+                onEdit: (item) => unawaited(_editItem(controller, item)),
+                onItemRemoved: (item) {
+                  if (selectedItem?.id != item.id) {
+                    return;
+                  }
+                  _clearSelectedItem();
+                },
               );
               if (!wide) {
                 return listPanel;
@@ -201,6 +210,7 @@ class _CipherbookVaultPageState extends ConsumerState<CipherbookVaultPage> {
                               onEdit: () => unawaited(
                                 _editItem(controller, selectedItem),
                               ),
+                              onItemRemoved: _clearSelectedItem,
                               onSelected: (item) =>
                                   _selectItem(item, openMobileDetail: false),
                             ),
@@ -239,6 +249,17 @@ class _CipherbookVaultPageState extends ConsumerState<CipherbookVaultPage> {
     ref
         .read(passwordDetailShellHiddenProvider.notifier)
         .setHidden(openMobileDetail);
+  }
+
+  void _clearSelectedItem() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _selectedItemId = null;
+      _mobileDetailOpen = false;
+    });
+    ref.read(passwordDetailShellHiddenProvider.notifier).setHidden(false);
   }
 
   Future<void> _editItem(VaultController controller, VaultItem item) async {
@@ -288,6 +309,8 @@ class _VaultListPanel extends StatelessWidget {
     required this.onFilterChanged,
     required this.onSort,
     required this.onSelected,
+    required this.onEdit,
+    required this.onItemRemoved,
   });
 
   final VaultController controller;
@@ -301,6 +324,8 @@ class _VaultListPanel extends StatelessWidget {
   final ValueChanged<VaultListFilter> onFilterChanged;
   final VoidCallback onSort;
   final ValueChanged<VaultItem> onSelected;
+  final ValueChanged<VaultItem> onEdit;
+  final ValueChanged<VaultItem> onItemRemoved;
 
   @override
   Widget build(BuildContext context) {
@@ -429,6 +454,18 @@ class _VaultListPanel extends StatelessWidget {
                           categoryName: categoryName,
                           selected: item.id == selectedItemId,
                           onPressed: () => onSelected(item),
+                          contextMenuBuilder: (menuContext, menuItem) {
+                            return buildPasswordContextMenuItems(
+                              context: menuContext,
+                              controller: controller,
+                              item: menuItem,
+                              onOpen: () => onSelected(menuItem),
+                              onEdit: menuItem.isDeleted
+                                  ? null
+                                  : () => onEdit(menuItem),
+                              onChanged: onItemRemoved,
+                            );
+                          },
                         );
                       },
                     ),
@@ -515,12 +552,14 @@ class _VaultEntryCard extends StatelessWidget {
     required this.categoryName,
     required this.selected,
     required this.onPressed,
+    this.contextMenuBuilder,
   });
 
   final VaultItem item;
   final String? categoryName;
   final bool selected;
   final VoidCallback onPressed;
+  final PasswordContextMenuBuilder? contextMenuBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -530,6 +569,7 @@ class _VaultEntryCard extends StatelessWidget {
       onPressed: onPressed,
       onTrailingPressed: onPressed,
       selected: selected,
+      contextMenuBuilder: contextMenuBuilder,
     );
   }
 }
@@ -567,12 +607,14 @@ class _VaultItemDetailPanel extends StatelessWidget {
     required this.controller,
     required this.item,
     required this.onEdit,
+    required this.onItemRemoved,
     required this.onSelected,
   });
 
   final VaultController controller;
   final VaultItem item;
   final VoidCallback? onEdit;
+  final VoidCallback onItemRemoved;
   final ValueChanged<VaultItem> onSelected;
 
   @override
@@ -584,6 +626,7 @@ class _VaultItemDetailPanel extends StatelessWidget {
       keyPrefix: 'prism-detail',
       onEdit: onEdit,
       onSelectItem: onSelected,
+      onItemRemoved: onItemRemoved,
     );
   }
 }

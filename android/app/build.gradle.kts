@@ -26,7 +26,12 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        val semanticVersion = flutter.versionName.split('.')
+        val major = semanticVersion.getOrNull(0)?.toIntOrNull() ?: 0
+        val minor = semanticVersion.getOrNull(1)?.toIntOrNull() ?: 0
+        val patch = semanticVersion.getOrNull(2)?.toIntOrNull() ?: 0
+        // Keep a hidden monotonic integer while exposing only 1.6.2 to users.
+        versionCode = major * 1_000_000 + minor * 1_000 + patch
         versionName = flutter.versionName
     }
 

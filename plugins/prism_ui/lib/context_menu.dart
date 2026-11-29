@@ -21,15 +21,23 @@ const _touchDevices = {
 /// otherwise leave covered.
 class ContextMenuRegion extends StatefulWidget {
   final List<PopupMenuItem>? menuItems;
+  final bool enableLongPress;
   final Widget child;
 
-  const ContextMenuRegion({super.key, this.menuItems, required this.child});
+  const ContextMenuRegion({
+    super.key,
+    this.menuItems,
+    this.enableLongPress = true,
+    required this.child,
+  });
 
   @override
   State<ContextMenuRegion> createState() => _ContextMenuRegionState();
 }
 
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
+  static final List<_ContextMenuRegionState> _regions = [];
+
   Timer? _holdTimer;
   LogicalKeyboardKey? _heldKey;
   AnchoredPopupRoute<void>? _menu;
@@ -39,6 +47,12 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     return items != null &&
         items.isNotEmpty &&
         !SortableItem.isSorting(context);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _regions.add(this);
   }
 
   @override
@@ -55,6 +69,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   @override
   void dispose() {
+    _regions.remove(this);
     _holdTimer?.cancel();
     _closeMenu();
     super.dispose();
@@ -109,6 +124,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       elevated: ElevatedSurfaceTheme.isIn(context),
       anchorOf: () => point & Size.zero,
       avoid: avoid ? rowRect : null,
+      onSecondaryTapDown: _replaceFromSecondaryTap,
       builder: (_) => PopupMenu(items: items),
     );
     unawaited(
@@ -118,6 +134,38 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         }
       }),
     );
+  }
+
+  void _replaceFromSecondaryTap(Offset globalPosition) {
+    final target = _regionAt(globalPosition);
+    final menu = _menu;
+    if (target == null) {
+      _closeMenu();
+      return;
+    }
+    if (menu != null && menu.isCurrent) {
+      menu.navigator!.pop();
+    }
+    if (target.mounted && target._enabled) {
+      target._open(globalPosition);
+    }
+  }
+
+  static _ContextMenuRegionState? _regionAt(Offset globalPosition) {
+    for (final region in _regions.reversed) {
+      if (!region.mounted || !region._enabled) {
+        continue;
+      }
+      final box = region.context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) {
+        continue;
+      }
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.contains(globalPosition)) {
+        return region;
+      }
+    }
+    return null;
   }
 
   void _openAtRow() {
@@ -198,7 +246,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       onKeyEvent: enabled ? (_, event) => _handleKey(event) : null,
       child: RawGestureDetector(
         gestures: {
-          if (enabled) ...{
+          if (enabled)
             TapGestureRecognizer:
                 GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
                   () => TapGestureRecognizer(debugOwner: this),
@@ -206,6 +254,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                       recognizer.onSecondaryTapUp = (details) =>
                           _open(details.globalPosition),
                 ),
+          if (enabled && widget.enableLongPress)
             LongPressGestureRecognizer:
                 GestureRecognizerFactoryWithHandlers<
                   LongPressGestureRecognizer
@@ -219,7 +268,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                     _open(details.globalPosition, avoid: true);
                   },
                 ),
-          },
         },
         child: widget.child,
       ),

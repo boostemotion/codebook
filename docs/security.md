@@ -13,6 +13,7 @@ Cipherbook 处理高价值凭据。本文说明已经实现的保护、明确不
 - 登录项中的账号、密码、网址、备注和 TOTP 密钥；
 - Bitwarden 明文交换文件；
 - 局域网设备身份、访问 token 和配对记录；
+- VPS 设备 token、同步密钥信封、远程 revision 和本机 `syncDEK` 缓存；
 - 快速解锁缓存和冷启动偏好。
 
 ## 静态数据保护
@@ -89,6 +90,30 @@ DPAPI 不能抵御已经完全控制当前 Windows 用户会话的攻击者。�
 传输层是局域网 HTTP，因此同网段观察者可能看到设备地址、端口和协议元数据。
 应用依赖密码库自身的加密和 HMAC 认证保护内容，不应把端口映射到公网，也不应在不可信公共 Wi-Fi
 上执行同步。当前实现没有证书固定、跨公网穿透或中心服务器吊销机制。
+
+## VPS 远程同步服务端（开发中）
+
+`vps/` 服务端只保存客户端生成的密文、不可变 revision 元数据、不透明同步密钥信封和带 pepper
+的设备 token 哈希。它不接收主密码、KEK、sync KEK、明文 DEK 或明文密码条目。
+
+Flutter 客户端 core、`VaultController` 和 Prism UI 已经接入同一协议，但真实设备联调和独立
+审计仍未完成。客户端使用独立远程盐派生 `syncKEK`，只在成功验证主密码或快速解锁本机会话后
+打开 key envelope；设备 token 和 `syncDEK` 缓存均由当前会话 KEK 包装，AAD 绑定服务端 URL、
+账号 ID、设备 ID 和 key generation。锁定会清零内存密钥并丢弃过期会话的网络结果。细节见
+[`remote-sync-client.md`](remote-sync-client.md)。
+
+- 公网部署必须经 HTTPS 反向代理，`cipherbookd` 默认只监听 `127.0.0.1:8787`；
+- 首次账号初始化使用独立 bootstrap secret；
+- 配对码 10 分钟有效且只能使用一次；
+- `CIPHERBOOK_TOKEN_PEPPER` 至少 32 字节，首次配对其他设备后不得无计划更换；
+- SQLite、blob 和备份仍包含敏感密文与设备元数据，必须限制目录权限；
+- 当前没有真实设备联调、独立安全审计、垃圾回收或管理员恢复流程。主密码修改后的 envelope
+  轮换已经实现，但旧的开发数据库没有保存 `keyRotationVerifier`，需要重新初始化后才能使用
+  该能力。
+
+因此这部分目前只属于开发能力，不能描述为经过生产验证的云同步。协议和部署边界见
+[`../vps/docs/protocol-v1.md`](../vps/docs/protocol-v1.md) 与
+[`../vps/docs/deployment.md`](../vps/docs/deployment.md)。
 
 ## Bitwarden 数据交换
 

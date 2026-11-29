@@ -16,6 +16,7 @@ class CategoryItemDetailsInspector extends StatelessWidget {
     required this.onSelectItem,
     this.onEdit,
     this.onMoved,
+    this.onItemRemoved,
   });
 
   final VaultController controller;
@@ -23,6 +24,7 @@ class CategoryItemDetailsInspector extends StatelessWidget {
   final ValueChanged<VaultItem> onSelectItem;
   final VoidCallback? onEdit;
   final VoidCallback? onMoved;
+  final VoidCallback? onItemRemoved;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +36,7 @@ class CategoryItemDetailsInspector extends StatelessWidget {
       onEdit: onEdit,
       onSelectItem: onSelectItem,
       onMoved: onMoved,
+      onItemRemoved: onItemRemoved,
     );
   }
 }

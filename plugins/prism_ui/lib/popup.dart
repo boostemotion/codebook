@@ -155,6 +155,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
     this.bareSource = false,
     this.modal = true,
     this.avoid,
+    this.onSecondaryTapDown,
   }) : super(requestFocus: modal ? null : false);
 
   final WidgetBuilder builder;
@@ -182,6 +183,10 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
 
   /// A rect the popup keeps clear of when there is room above or below it.
   final Rect? avoid;
+
+  /// Reports a secondary-button press outside the popup before the dismiss
+  /// layer swallows it.
+  final ValueChanged<Offset>? onSecondaryTapDown;
 
   @override
   final String? barrierLabel;
@@ -278,10 +283,18 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
 
   Widget _buildDismissLayer() {
     if (modal) {
-      return GestureDetector(
+      return Listener(
         behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: _handleDismiss,
+        onPointerDown: (event) {
+          if (event.buttons & kSecondaryMouseButton != 0) {
+            onSecondaryTapDown?.call(event.position);
+          }
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: _handleDismiss,
+        ),
       );
     }
     return Listener(

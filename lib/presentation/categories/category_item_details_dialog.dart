@@ -95,6 +95,11 @@ class _CategoryItemDetailsPageState extends State<_CategoryItemDetailsPage> {
                       Navigator.of(context).pop();
                     }
                   },
+                  onItemRemoved: () {
+                    if (context.mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  },
                 ),
               ),
             ),

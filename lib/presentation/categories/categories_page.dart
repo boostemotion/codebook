@@ -11,6 +11,7 @@ import '../bridge/vault_controller_provider.dart';
 import '../dashboard/dashboard_metrics.dart';
 import '../shell/cipherbook_shell_chrome.dart';
 import '../shared/cipherbook_page_scaffold.dart';
+import '../shared/password_actions.dart';
 import '../shared/sort_picker.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
@@ -143,7 +144,33 @@ class _CipherbookCategoriesPageState
                 item: selectedItem,
                 onSelectItem: _selectItem,
                 onEdit: () => unawaited(_editItem(controller, selectedItem)),
+                onItemRemoved: () {
+                  setState(() {
+                    _selectedItemId = null;
+                  });
+                },
               );
+        List<PopupMenuItem> buildPasswordMenu(
+          BuildContext menuContext,
+          VaultItem item,
+        ) {
+          return buildPasswordContextMenuItems(
+            context: menuContext,
+            controller: controller,
+            item: item,
+            onOpen: () => _selectItem(item),
+            onEdit: () => unawaited(_editItem(controller, item)),
+            onChanged: (changed) {
+              if (selectedItem?.id != changed.id) {
+                return;
+              }
+              setState(() {
+                _selectedItemId = null;
+              });
+            },
+          );
+        }
+
         final createCategoryAction = FilledButton.icon(
           key: const ValueKey('prism-category-add-primary'),
           onPressed: controller.busy
@@ -217,6 +244,7 @@ class _CipherbookCategoriesPageState
             onItemDetails: (item) =>
                 unawaited(_showItemDetails(controller, item)),
             onItemEdit: (item) => unawaited(_editItem(controller, item)),
+            passwordContextMenuBuilder: buildPasswordMenu,
             onAssign: (item, categoryId, categoryName) => _assignItem(
               controller: controller,
               item: item,
