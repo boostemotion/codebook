@@ -7,11 +7,13 @@ import 'package:cipherbook/models/vps_update_models.dart';
 import 'package:cipherbook/presentation/app/cipherbook_prism_app.dart';
 import 'package:cipherbook/presentation/shell/cipherbook_navigation.dart';
 import 'package:cipherbook/presentation/shell/cipherbook_shell_chrome.dart';
+import 'package:cipherbook/presentation/sync/remote_sync_panel.dart';
 import 'package:cipherbook/presentation/theme/cipherbook_visual_tokens.dart';
 import 'package:cipherbook/presentation/vault/vault_page.dart';
 import 'package:cipherbook/presentation/vault/vault_query.dart';
 import 'package:cipherbook/services/clipboard_service.dart';
 import 'package:cipherbook/services/crypto_service.dart';
+import 'package:cipherbook/services/device_identity_service.dart';
 import 'package:cipherbook/services/device_key_store.dart';
 import 'package:cipherbook/services/import_export_service.dart';
 import 'package:cipherbook/services/lan_sync_service.dart';
@@ -20,9 +22,11 @@ import 'package:cipherbook/services/vault_repository.dart';
 import 'package:cipherbook/state/vault_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:prism_shell/prism_shell.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -561,6 +565,45 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('tools show the current version and GitHub update check', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Cipherbook',
+      packageName: 'com.example.cipherbook',
+      version: '1.6.12',
+      buildNumber: '1006012',
+      buildSignature: '',
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('prism-tools-app-version')),
+      findsOneWidget,
+    );
+    expect(find.text('v1.6.12'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-tools-check-update')),
+      findsOneWidget,
+    );
+    expect(find.text('检查更新'), findsOneWidget);
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Prism frontend uses a list-to-detail flow on narrow screens', (
     tester,
   ) async {
@@ -787,6 +830,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('prism-remote-sync')), findsOneWidget);
+    expect(find.text('手动加入已有同步'), findsOneWidget);
     final create = find.byKey(const ValueKey('prism-remote-sync-create'));
     expect(create, findsOneWidget);
     await tester.ensureVisible(create);
@@ -799,6 +843,14 @@ void main() {
     );
     expect(find.byKey(const ValueKey('prism-remote-server')), findsOneWidget);
     expect(find.byKey(const ValueKey('prism-remote-password')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-remote-device-identity')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('prism-remote-device-name')),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey('prism-remote-bootstrap')),
       findsOneWidget,
@@ -818,8 +870,75 @@ void main() {
       find.byKey(const ValueKey('prism-remote-pairing-code')),
       findsOneWidget,
     );
+    expect(find.text('加入已有 VPS 同步'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('manual VPS join uses the detected local device name', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    const channel = MethodChannel('dev.codex.cipherbook/device_identity');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          return call.method == 'getName' ? 'Studio Workstation' : null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    final controller = _ManualJoinRemoteSyncController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').first);
+    await tester.pumpAndSettle();
+
+    final join = find.byKey(const ValueKey('prism-remote-sync-join'));
+    await tester.ensureVisible(join);
+    await tester.tap(join);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Studio Workstation'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-remote-device-name')),
+      findsNothing,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('prism-remote-server')),
+      'https://sync.example.com:8443',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('prism-remote-pairing-code')),
+      'PAIR-1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('prism-remote-password')),
+      'master-pass',
+    );
+    final submit = find.byKey(const ValueKey('prism-remote-setup-submit'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(controller.joinedDeviceName, 'Studio Workstation');
+    expect(
+      controller.joinedBaseUri,
+      Uri.parse('https://sync.example.com:8443'),
+    );
+    expect(controller.joinedPairingCode, 'PAIR-1234');
 
     await controller.lock();
     await tester.pumpAndSettle();
@@ -867,8 +986,22 @@ void main() {
   testWidgets('configured VPS sync exposes compact update detection', (
     tester,
   ) async {
+    final copiedTexts = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final arguments = call.arguments as Map<Object?, Object?>;
+            copiedTexts.add(arguments['text']! as String);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.physicalSize = const Size(375, 812);
     addTearDown(tester.view.reset);
 
     final controller = _ConfiguredRemoteSyncController();
@@ -886,11 +1019,168 @@ void main() {
     _expectMinHitTarget(tester, check);
     expect(find.text('服务端版本尚未检测'), findsOneWidget);
 
+    final address = find.byKey(const ValueKey('prism-remote-sync-address'));
+    expect(address, findsOneWidget);
+    _expectMinHitTarget(tester, address);
+    await tester.tap(address);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.descendant(of: address, matching: find.text('已复制')),
+      findsOneWidget,
+    );
+    expect(copiedTexts, contains('https://sync.example.com'));
+
     await tester.tap(check);
     await tester.pumpAndSettle();
 
     expect(find.textContaining('可升级到 0.2.0'), findsOneWidget);
+    final summary = find.byKey(const ValueKey('prism-remote-sync-summary'));
+    expect(summary, findsOneWidget);
+    for (final row in [
+      address,
+      find.byKey(const ValueKey('prism-remote-sync-device')),
+      find.byKey(const ValueKey('prism-remote-sync-update')),
+    ]) {
+      expect(tester.getSize(row).height, 44);
+    }
+
+    final primary = find.byKey(const ValueKey('prism-remote-sync-now'));
+    final pairing = find.byKey(const ValueKey('prism-remote-sync-pairing'));
+    final devices = find.byKey(const ValueKey('prism-remote-sync-devices'));
+    for (final action in [primary, pairing, devices]) {
+      _expectMinHitTarget(tester, action);
+    }
+    final mobilePrimaryWidth = tester.getSize(primary).width;
+    final mobilePairingWidth = tester.getSize(pairing).width;
+    expect(mobilePrimaryWidth, greaterThan(mobilePairingWidth));
+    expect(mobilePairingWidth, closeTo(tester.getSize(devices).width, 0.1));
+
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('prism-remote-sync')));
+    await tester.pumpAndSettle();
+    final desktopPrimary = tester.getRect(primary);
+    final desktopPairing = tester.getRect(pairing);
+    final desktopDevices = tester.getRect(devices);
+    expect(desktopPrimary.width, closeTo(desktopPairing.width, 0.1));
+    expect(desktopPairing.width, closeTo(desktopDevices.width, 0.1));
+    expect(desktopPrimary.center.dy, closeTo(desktopPairing.center.dy, 0.1));
+    expect(desktopPairing.center.dy, closeTo(desktopDevices.center.dy, 0.1));
     expect(tester.takeException(), isNull);
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('paired VPS devices can be removed from the sync page', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _ConfiguredRemoteSyncController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').first);
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('prism-paired-devices'));
+    expect(panel, findsOneWidget);
+    await tester.ensureVisible(panel);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('prism-paired-device-device_test')),
+        matching: find.text('Windows'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Android 手机'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-paired-device-remove-device_test')),
+      findsNothing,
+    );
+
+    tester.view.physicalSize = const Size(375, 812);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(panel);
+    await tester.pumpAndSettle();
+    final remove = find.byKey(
+      const ValueKey('prism-paired-device-remove-device_phone'),
+    );
+    expect(remove, findsOneWidget);
+    _expectMinHitTarget(tester, remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+
+    expect(find.text('移除已配对设备？'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('prism-paired-device-remove-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.removedDeviceIds, ['device_phone']);
+    expect(find.text('Android 手机'), findsNothing);
+    expect(find.text('已移除 Android 手机。'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-paired-device-device_test')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('paired devices panel refreshes the native current device name', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(760, 600);
+    addTearDown(tester.view.reset);
+
+    final controller = _RenamingRemoteSyncController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(
+      PrismApp(
+        themeMode: ThemeMode.dark,
+        darkTheme: cipherbookPrismTheme(
+          const ShellSettings(liquidGlass: false),
+          Brightness.dark,
+        ),
+        home: Center(
+          child: SizedBox(
+            width: 760,
+            child: CipherbookPairedDevicesPanel(
+              controller: controller,
+              deviceIdentityService: const _FakeDeviceIdentityService(
+                'Studio Workstation',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.refreshedName, 'Studio Workstation');
+    expect(find.text('Studio Workstation'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('prism-paired-device-device_test')),
+        matching: find.text('Studio Workstation'),
+      ),
+      findsOneWidget,
+    );
 
     await controller.lock();
     await tester.pumpAndSettle();
@@ -2574,6 +2864,23 @@ class _ConfiguredRemoteSyncController extends VaultController {
       );
 
   VpsUpdateState _updateState = VpsUpdateState.idle;
+  final List<RemoteSyncDevice> _pairedDevices = [
+    RemoteSyncDevice(
+      id: 'device_test',
+      name: 'Windows',
+      status: 'active',
+      createdAt: DateTime(2026, 11, 28, 12),
+      lastSeenAt: DateTime.now(),
+    ),
+    RemoteSyncDevice(
+      id: 'device_phone',
+      name: 'Android 手机',
+      status: 'active',
+      createdAt: DateTime(2026, 11, 28, 13),
+      lastSeenAt: DateTime.now().subtract(const Duration(minutes: 8)),
+    ),
+  ];
+  final List<String> removedDeviceIds = [];
 
   @override
   RemoteSyncAccount get remoteSyncAccount => RemoteSyncAccount(
@@ -2602,6 +2909,9 @@ class _ConfiguredRemoteSyncController extends VaultController {
   bool get remoteSyncReady => true;
 
   @override
+  bool get remoteSyncConfigured => true;
+
+  @override
   VpsUpdateState get vpsUpdateState => _updateState;
 
   @override
@@ -2616,6 +2926,76 @@ class _ConfiguredRemoteSyncController extends VaultController {
     );
     notifyListeners();
     return _updateState;
+  }
+
+  @override
+  Future<List<RemoteSyncDevice>?> listRemoteDevices() async {
+    return List<RemoteSyncDevice>.of(_pairedDevices);
+  }
+
+  @override
+  Future<VaultOperationResult> revokeRemoteDevice(String deviceId) async {
+    if (deviceId == 'device_test') {
+      return const VaultOperationResult(error: '不能移除当前设备。');
+    }
+    removedDeviceIds.add(deviceId);
+    _pairedDevices.removeWhere((device) => device.id == deviceId);
+    notifyListeners();
+    return const VaultOperationResult.success();
+  }
+}
+
+class _RenamingRemoteSyncController extends _ConfiguredRemoteSyncController {
+  String? refreshedName;
+
+  @override
+  Future<void> refreshRemoteDeviceName(String deviceName) async {
+    refreshedName = deviceName;
+    final index = _pairedDevices.indexWhere(
+      (device) => device.id == 'device_test',
+    );
+    if (index >= 0) {
+      _pairedDevices[index] = _pairedDevices[index].copyWith(name: deviceName);
+    }
+    notifyListeners();
+  }
+}
+
+class _FakeDeviceIdentityService implements DeviceIdentityService {
+  const _FakeDeviceIdentityService(this.name);
+
+  final String name;
+
+  @override
+  Future<String> getDeviceName() async => name;
+}
+
+class _ManualJoinRemoteSyncController extends VaultController {
+  _ManualJoinRemoteSyncController()
+    : super(
+        repository: _MemoryVaultRepository(),
+        cryptoService: _FastCryptoService(),
+        importExportService: _NoopImportExportService(),
+        deviceKeyStore: _MemoryDeviceKeyStore(),
+        passwordGeneratorService: PasswordGeneratorService(random: Random(1)),
+        clipboardService: _MemoryClipboardService(),
+      );
+
+  Uri? joinedBaseUri;
+  String? joinedPairingCode;
+  String? joinedDeviceName;
+
+  @override
+  Future<VaultOperationResult> pairRemoteSync({
+    required Uri baseUri,
+    required String pairingCode,
+    required String password,
+    required String deviceName,
+  }) async {
+    joinedBaseUri = baseUri;
+    joinedPairingCode = pairingCode;
+    joinedDeviceName = deviceName;
+    return const VaultOperationResult.success();
   }
 }
 

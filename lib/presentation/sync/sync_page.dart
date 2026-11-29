@@ -74,6 +74,14 @@ class CipherbookSyncPage extends ConsumerWidget {
                             controller: controller,
                             busy: controller.busy,
                           ),
+                          if (controller.remoteSyncConfigured) ...[
+                            const SizedBox(
+                              height: CipherbookVisualTokens.space8,
+                            ),
+                            CipherbookPairedDevicesPanel(
+                              controller: controller,
+                            ),
+                          ],
                         ],
                       ),
                     ),
