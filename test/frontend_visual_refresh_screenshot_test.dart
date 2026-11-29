@@ -24,6 +24,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:prism_shell/prism_shell.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -33,6 +34,13 @@ const _screenshotDirectory =
 
 void main() {
   setUpAll(() async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Cipherbook',
+      packageName: 'com.example.cipherbook',
+      version: '1.6.12',
+      buildNumber: '1006012',
+      buildSignature: '',
+    );
     final bytes = await File(r'C:\Windows\Fonts\Deng.ttf').readAsBytes();
     final data = ByteData.sublistView(bytes);
     final loader = FontLoader('Deng')..addFont(Future<ByteData>.value(data));

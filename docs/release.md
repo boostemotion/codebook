@@ -9,9 +9,9 @@
 - 修复问题：递增补丁版本；
 - 新增兼容功能：递增次版本；
 - 不兼容变更：递增主版本，并补充迁移说明；
-- 每次重新打包都必须递增构建号。
+- 每次重新打包都必须递增补丁版本；Android 隐藏的整数 `versionCode` 自动派生。
 
-当前版本为 `1.6.7`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.6`、`1.6.7`；
+当前版本为 `1.6.13`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.12`、`1.6.13`；
 仅修改文档且不重新发布二进制时不必递增版本。
 
 ## 平台状态
@@ -21,6 +21,7 @@
 - iOS 没有官方产物，不能把未签名 IPA、AltStore 包或第三方签名包列入 GitHub Release；
 - VPS 的 `vps-v*` Tag 已有 GitHub Actions 发布流程；Windows 与 Android 安装包仍由已验证的
   本地工具链构建。
+- 应用 Release 使用 `vX.Y.Z` 标签，VPS Release 使用 `vps-vX.Y.Z` 标签；应用内更新检查只会比较前者。
 
 ## 发布前检查
 
@@ -59,7 +60,7 @@ flutter build apk --release --no-pub
 ```powershell
 Copy-Item `
   -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' `
-  -Destination 'dist\Cipherbook-1.6.7-android.apk' `
+  -Destination 'dist\Cipherbook-1.6.13-android.apk' `
   -Force
 ```
 
@@ -67,7 +68,7 @@ Copy-Item `
 
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
-& $adb install -r 'dist\Cipherbook-1.6.7-android.apk'
+& $adb install -r 'dist\Cipherbook-1.6.13-android.apk'
 & $adb shell dumpsys package com.example.cipherbook |
   Select-String -Pattern 'versionName=|versionCode='
 ```
@@ -87,7 +88,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\build_inst
 打包脚本会验证 EXE 的 `FileVersion` 与 `pubspec.yaml` 一致。当前产物：
 
 ```text
-dist\Cipherbook-1.6.7-windows-setup.exe
+dist\Cipherbook-1.6.13-windows-setup.exe
 ```
 
 安装器行为：
@@ -101,13 +102,13 @@ dist\Cipherbook-1.6.7-windows-setup.exe
 
 ```powershell
 Get-Item `
-  'dist\Cipherbook-1.6.7-android.apk', `
-  'dist\Cipherbook-1.6.7-windows-setup.exe' |
+  'dist\Cipherbook-1.6.13-android.apk', `
+  'dist\Cipherbook-1.6.13-windows-setup.exe' |
   Select-Object FullName, Length, LastWriteTime
 
 Get-FileHash -Algorithm SHA256 `
-  'dist\Cipherbook-1.6.7-android.apk', `
-  'dist\Cipherbook-1.6.7-windows-setup.exe'
+  'dist\Cipherbook-1.6.13-android.apk', `
+  'dist\Cipherbook-1.6.13-windows-setup.exe'
 ```
 
 ## Git 提交与推送
@@ -117,7 +118,7 @@ git status --short
 git diff --check
 git diff
 git add -A
-git commit -m "Release 1.6.7"
+git commit -m "Release 1.6.13"
 git push -u origin frontend-v2
 ```
 

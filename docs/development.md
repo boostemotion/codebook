@@ -108,7 +108,7 @@ build\app\outputs\flutter-apk\app-release.apk
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
 & $adb devices -l
-& $adb install -r dist\Cipherbook-1.6.7-android.apk
+& $adb install -r dist\Cipherbook-1.6.13-android.apk
 & $adb shell monkey -p com.example.cipherbook -c android.intent.category.LAUNCHER 1
 ```
 
@@ -192,7 +192,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tool\create_windows_icon.ps1
 ### Android 构建提示 Gradle / AGP / Kotlin 即将停止支持
 
 当前 Flutter 工具链会提示升级 Gradle、Android Gradle Plugin 和 Kotlin 版本。
-这些预警在 `1.6.7` 构建中仍可通过，但发布前应单独完成工具链升级并重新验证
+这些预警在 `1.6.13` 构建中仍可通过，但发布前应单独完成工具链升级并重新验证
 Keystore、Biometric 和局域网插件。
 
 ### 局域网只看到一台设备

@@ -2,7 +2,7 @@ name: cipherbook
 description: Local-first encrypted password vault for Android and Windows.
 # App version (major.minor.patch) + monotonically increasing build number.
 # Android and Windows both inherit this value. See README.md for release rules.
-version: 1.6.7
+version: 1.6.13
 publish_to: none
 
 environment:
@@ -16,6 +16,7 @@ dependencies:
   flutter_riverpod: ^3.4.3
   cryptography: ^2.9.0
   file_selector: ^1.0.3
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.5
   prism_shell:
     path: packages/prism_shell

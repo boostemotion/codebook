@@ -14,6 +14,7 @@ import '../bridge/vault_controller_provider.dart';
 import '../shared/cipherbook_page_scaffold.dart';
 import '../shell/cipherbook_navigation.dart';
 import '../theme/cipherbook_visual_tokens.dart';
+import 'app_version_card.dart';
 
 class CipherbookToolsPage extends ConsumerWidget {
   const CipherbookToolsPage({super.key});
@@ -39,6 +40,8 @@ class CipherbookToolsPage extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          const CipherbookAppVersionCard(),
+                          const SizedBox(height: CipherbookVisualTokens.space4),
                           _ToolStatusCard(
                             title: '快速解锁',
                             value: controller.quickUnlockSupported
