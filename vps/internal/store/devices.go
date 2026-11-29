@@ -113,9 +113,18 @@ func (s *Store) ClaimPairing(ctx context.Context, input ClaimPairingInput) (Prin
 	nowMs := input.Now.UnixMilli()
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO devices(
-			id, account_id, name, token_hash, status, created_at_ms, last_seen_at_ms
-		) VALUES(?, ?, ?, ?, 'active', ?, ?)
-	`, input.DeviceID, accountID, input.DeviceName, input.TokenHash, nowMs, nowMs)
+			id, account_id, name, token_hash, status, capabilities,
+			created_at_ms, last_seen_at_ms
+		) VALUES(?, ?, ?, ?, 'active', ?, ?, ?)
+	`,
+		input.DeviceID,
+		accountID,
+		input.DeviceName,
+		input.TokenHash,
+		EncodeDeviceCapabilities(input.Capabilities),
+		nowMs,
+		nowMs,
+	)
 	if err != nil {
 		return Principal{}, fmt.Errorf("insert paired device: %w", err)
 	}
@@ -129,7 +138,8 @@ func (s *Store) ClaimPairing(ctx context.Context, input ClaimPairingInput) (Prin
 			a.kdf_iterations, a.kdf_parallelism, a.kdf_salt,
 			a.wrapped_sync_dek, a.key_generation, a.envelope_revision,
 			a.key_rotation_verifier, a.created_at_ms, a.updated_at_ms,
-			d.id, d.name, d.status, d.created_at_ms, d.last_seen_at_ms, d.revoked_at_ms
+			d.id, d.name, d.status, d.capabilities,
+			d.created_at_ms, d.last_seen_at_ms, d.revoked_at_ms
 		FROM devices d
 		JOIN accounts a ON a.id = d.account_id
 		WHERE d.id = ?
@@ -146,7 +156,8 @@ func (s *Store) ClaimPairing(ctx context.Context, input ClaimPairingInput) (Prin
 
 func (s *Store) ListDevices(ctx context.Context, accountID string) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, account_id, name, status, created_at_ms, last_seen_at_ms, revoked_at_ms
+		SELECT id, account_id, name, status, capabilities,
+			created_at_ms, last_seen_at_ms, revoked_at_ms
 		FROM devices
 		WHERE account_id = ?
 		ORDER BY created_at_ms ASC
@@ -162,17 +173,20 @@ func (s *Store) ListDevices(ctx context.Context, accountID string) ([]Device, er
 		var createdMs int64
 		var lastSeenMs int64
 		var revokedMs sql.NullInt64
+		var capabilities string
 		if err := rows.Scan(
 			&device.ID,
 			&device.AccountID,
 			&device.Name,
 			&device.Status,
+			&capabilities,
 			&createdMs,
 			&lastSeenMs,
 			&revokedMs,
 		); err != nil {
 			return nil, fmt.Errorf("scan device: %w", err)
 		}
+		device.Capabilities = DecodeDeviceCapabilities(capabilities)
 		device.CreatedAt = time.UnixMilli(createdMs).UTC()
 		device.LastSeenAt = time.UnixMilli(lastSeenMs).UTC()
 		if revokedMs.Valid {

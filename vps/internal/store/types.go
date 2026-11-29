@@ -2,7 +2,13 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"time"
+)
+
+const (
+	DeviceCapabilityDesktopFull = "desktop:full"
+	DeviceCapabilityVaultRead   = "vault:read"
 )
 
 var (
@@ -37,13 +43,14 @@ type Account struct {
 }
 
 type Device struct {
-	ID         string
-	AccountID  string
-	Name       string
-	Status     string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	RevokedAt  *time.Time
+	ID           string
+	AccountID    string
+	Name         string
+	Status       string
+	Capabilities []string
+	CreatedAt    time.Time
+	LastSeenAt   time.Time
+	RevokedAt    *time.Time
 }
 
 type Principal struct {
@@ -102,11 +109,52 @@ type CreatePairingInput struct {
 }
 
 type ClaimPairingInput struct {
-	CodeHash   []byte
-	DeviceID   string
-	DeviceName string
-	TokenHash  []byte
-	Now        time.Time
+	CodeHash     []byte
+	DeviceID     string
+	DeviceName   string
+	Capabilities []string
+	TokenHash    []byte
+	Now          time.Time
+}
+
+func EncodeDeviceCapabilities(capabilities []string) string {
+	if len(capabilities) == 0 {
+		return DeviceCapabilityDesktopFull
+	}
+	return strings.Join(capabilities, ",")
+}
+
+func DecodeDeviceCapabilities(value string) []string {
+	seen := make(map[string]struct{})
+	result := make([]string, 0, 2)
+	for _, capability := range strings.Split(value, ",") {
+		capability = strings.TrimSpace(capability)
+		if capability == "" {
+			continue
+		}
+		if _, exists := seen[capability]; exists {
+			continue
+		}
+		seen[capability] = struct{}{}
+		result = append(result, capability)
+	}
+	if len(result) == 0 {
+		return []string{DeviceCapabilityDesktopFull}
+	}
+	return result
+}
+
+func DeviceHasCapability(device Device, capability string) bool {
+	for _, candidate := range device.Capabilities {
+		if candidate == capability {
+			return true
+		}
+		if candidate == DeviceCapabilityDesktopFull &&
+			capability == DeviceCapabilityVaultRead {
+			return true
+		}
+	}
+	return false
 }
 
 type CreateRevisionInput struct {

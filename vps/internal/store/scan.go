@@ -16,6 +16,7 @@ func scanPrincipal(row rowScanner) (Principal, error) {
 	var deviceCreatedMs int64
 	var deviceLastSeenMs int64
 	var revokedMs sql.NullInt64
+	var deviceCapabilities string
 
 	err := row.Scan(
 		&principal.Account.ID,
@@ -34,6 +35,7 @@ func scanPrincipal(row rowScanner) (Principal, error) {
 		&principal.Device.ID,
 		&principal.Device.Name,
 		&principal.Device.Status,
+		&deviceCapabilities,
 		&deviceCreatedMs,
 		&deviceLastSeenMs,
 		&revokedMs,
@@ -46,6 +48,7 @@ func scanPrincipal(row rowScanner) (Principal, error) {
 	principal.Account.UpdatedAt = time.UnixMilli(accountUpdatedMs).UTC()
 	principal.Device.CreatedAt = time.UnixMilli(deviceCreatedMs).UTC()
 	principal.Device.LastSeenAt = time.UnixMilli(deviceLastSeenMs).UTC()
+	principal.Device.Capabilities = DecodeDeviceCapabilities(deviceCapabilities)
 	if revokedMs.Valid {
 		value := time.UnixMilli(revokedMs.Int64).UTC()
 		principal.Device.RevokedAt = &value

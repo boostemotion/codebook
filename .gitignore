@@ -24,6 +24,7 @@ release/
 *.log
 *.tmp
 *.bak
+test/failures/
 .puro-create.err.log
 .puro-create.out.log
 

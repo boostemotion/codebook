@@ -1,5 +1,14 @@
 # 更新日志
 
+## Unreleased
+
+- 新增 Manifest V3 浏览器扩展工程：Chrome / Edge 可直连 Cipherbook VPS，以只读设备解密密码库并填充用户名、密码和 TOTP。
+- 新增本地 Passkey PRF 快速解锁；Windows Hello / Touch ID 只解开本机缓存的设备令牌与同步密钥。
+- VPS 设备增加 `desktop:full` / `vault:read` 能力：旧客户端保持兼容，浏览器设备禁止上传 revision、创建配对码和撤销其他设备。
+- Windows 工具页新增“浏览器扩展”入口，使用默认浏览器打开安装页，并明确仍需用户确认安装。
+- 增加浏览器扩展弹窗、设置页、解锁页、网页字段建议、VPS capability 和 Windows 安装服务测试。
+- 增加 Dart 与 TypeScript 共用的加密 wire-format 向量，覆盖 Argon2id、XChaCha20-Poly1305、AAD 和密码库文档解析。
+
 ## 1.6.6 — 2026-11-29
 
 - Windows 密码右键菜单支持直接替换：在另一条密码上再次右键时，旧菜单关闭并在新位置打开，无需先点一次空白处。

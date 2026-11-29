@@ -520,6 +520,45 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('browser extension install entry is Windows-only', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _buildController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('prism-tools-browser-extension')),
+      findsOneWidget,
+    );
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('prism-tools-browser-extension')),
+      findsNothing,
+    );
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('Prism frontend uses a list-to-detail flow on narrow screens', (
     tester,
   ) async {

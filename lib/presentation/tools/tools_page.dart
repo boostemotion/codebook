@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -7,6 +9,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:prism_shell/prism_shell.dart';
 
 import '../../state/vault_controller.dart';
+import '../../services/browser_extension_install_service.dart';
 import '../bridge/vault_controller_provider.dart';
 import '../shared/cipherbook_page_scaffold.dart';
 import '../shell/cipherbook_navigation.dart';
@@ -45,6 +48,25 @@ class CipherbookToolsPage extends ConsumerWidget {
                                 : '当前设备不支持',
                           ),
                           const SizedBox(height: CipherbookVisualTokens.space4),
+                          if (!kIsWeb &&
+                              defaultTargetPlatform ==
+                                  TargetPlatform.windows) ...[
+                            _ToolStatusCard(
+                              key: const ValueKey(
+                                'prism-tools-browser-extension',
+                              ),
+                              title: '浏览器扩展',
+                              value: 'Chrome / Edge',
+                              onPressed: () {
+                                unawaited(
+                                  _openBrowserExtensionInstallPage(context),
+                                );
+                              },
+                            ),
+                            const SizedBox(
+                              height: CipherbookVisualTokens.space4,
+                            ),
+                          ],
                           _ToolStatusCard(
                             key: const ValueKey('prism-tools-security'),
                             title: '密码检查',
@@ -90,6 +112,19 @@ class CipherbookToolsPage extends ConsumerWidget {
       },
     );
   }
+}
+
+Future<void> _openBrowserExtensionInstallPage(BuildContext context) async {
+  const service = BrowserExtensionInstallService();
+  final opened = await service.openInstallPage();
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(opened ? '已在默认浏览器打开安装页，请在浏览器中确认安装。' : '无法打开浏览器扩展安装页。'),
+    ),
+  );
 }
 
 class _ToolStatusCard extends StatelessWidget {

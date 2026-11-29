@@ -1,0 +1,36 @@
+{
+  "kdf": {
+    "password": "cross-language-master-password",
+    "saltHex": "000102030405060708090a0b0c0d0e0f",
+    "derivedKekHex": "6f835789cac5d603ba08c39fae7c1ff4555296e079bd51e68cfe485deca52274"
+  },
+  "keyEnvelope": {
+    "algorithm": "argon2id",
+    "memoryKiB": 16384,
+    "iterations": 1,
+    "parallelism": 1,
+    "keyGeneration": 1,
+    "envelopeRevision": 1,
+    "wrappedSyncDek": {
+      "nonceHex": "404142434445464748494a4b4c4d4e4f5051525354555657",
+      "cipherTextHex": "16d2469ddc986d6a21e219dcabe52bf40e3658775feb201bbf9e0e51fd64abde",
+      "macHex": "f883409584962b6eca59f91bf170add5"
+    }
+  },
+  "syncDekHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "vaultPlaintextJson": "{\"items\":[{\"id\":\"item-cross-language\",\"title\":\"Cross-language\",\"username\":\"user@example.com\",\"password\":\"secret-value\",\"url\":\"https://example.com\",\"notes\":\"\",\"tags\":[],\"totpSecret\":null,\"createdAt\":\"2026-01-02T03:04:05.000Z\",\"updatedAt\":\"2026-01-02T03:04:05.000Z\",\"deletedAt\":null,\"kind\":\"login\",\"folder\":\"\",\"favorite\":false}],\"updatedAt\":\"2026-01-02T03:04:05.000Z\",\"categories\":[]}",
+  "vaultDocument": {
+    "version": 1,
+    "algorithm": "xchacha20-poly1305",
+    "accountId": "acct_cross_language",
+    "keyGeneration": 1,
+    "revision": 1,
+    "parentHash": "",
+    "payload": {
+      "nonceHex": "606162636465666768696a6b6c6d6e6f7071727374757677",
+      "cipherTextHex": "93052952e01ce8e3905aee2d7bc50da35585d87004c8ba140f514ad756f4ece056f01a74039c06562fcc4b0be58e2411a4817a5c70be0c9d793589c20efcacb27ed15cfd6267af7f0e6629165b2c70ae1008f7c283e13acbcdfd3298eb1fb75e99fe89d281bbf0a6d00e303af0766178dda06e0e174981412ce8446500bce06cf9840a9d1c19e35c075de6e97d80e9c04ef3c75a5e0ec0daf2aa5fdba454e51cc1e8aba1a00f55a43e12404124eb9b6d57dc23c85bfdc1ee5a84fcdae7856c2fefa479d9d4ca21dcf9f40885a2b7e924c5d1c781d4261b3bc45cbddfdc911bb866167d552652da9b7014d6ea9bb0cfb99bc97e054c2ce2f1da10710f71514a27e82941b121ebb0265a0fc8cefd84a4b3bfa654e5531ce4c199f5c2b14864c7f2254f1610bcbef35884e2367ef46430aecc5655ace21bcc78b85db1191f202d07259392e5a46005c246e17bf7d85ca65758946374fdcd4f5b3048827634a7c000dfd5264390d24be86f50a04fdb7e66bc06928295799dbf667905fa535297",
+      "macHex": "9b09df71f9f851567d9b07252e5d2fad"
+    },
+    "createdAt": "2026-01-02T03:05:00.000Z"
+  }
+}

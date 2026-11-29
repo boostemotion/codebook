@@ -115,6 +115,26 @@ Flutter 客户端 core、`VaultController` 和 Prism UI 已经接入同一协议
 [`../vps/docs/protocol-v1.md`](../vps/docs/protocol-v1.md) 与
 [`../vps/docs/deployment.md`](../vps/docs/deployment.md)。
 
+## 浏览器扩展
+
+浏览器扩展是独立的 VPS 设备，默认只获得 `vault:read` 能力。它不依赖 Windows 客户端，也不能
+通过 Native Messaging 读取桌面应用内存。
+
+- VPS 只接收设备配对、key envelope 读取、head 读取和 revision 下载；
+- 浏览器设备不能上传 revision、生成配对码、撤销其他设备或轮换 key envelope；
+- 持久化的设备 token 由 `syncKEK` 包装；明文 token、`syncDEK` 和解密密码库只进入
+  `chrome.storage.session`；
+- 快速解锁使用本机 Passkey PRF 派生包装密钥，主密码、指纹和 PRF 输出均不上传；
+- PRF 不支持或验证失败时回到主密码，不生成明文降级缓存；
+- 内容脚本只获得用户当前选择的单条凭据，不接触完整密码库；
+- 只在 HTTPS 或 loopback HTTP 页面填充，不自动提交；
+- 关闭“网页密码框旁显示”会移除扩展的全站可选权限。
+
+扩展仍属于本机代码。能够修改浏览器配置、扩展包或当前用户会话的恶意软件，可以尝试读取扩展
+页面和会话数据。Chrome Web Store / Edge Add-ons 发布、固定扩展 ID、真实验证器测试和第三方
+安全审计完成前，不应把浏览器扩展描述为生产级密码管理器。详见
+[`browser-extension.md`](browser-extension.md)。
+
 ## Bitwarden 数据交换
 
 Bitwarden JSON/CSV 交换文件是明文凭据：

@@ -27,6 +27,17 @@ License texts:
 
 See [`plugins/prism_ui/NOTICE`](plugins/prism_ui/NOTICE) for file-level attribution.
 
+## Browser extension runtime dependencies
+
+The bundled Chromium extension includes these runtime libraries:
+
+- `@noble/ciphers` — MIT
+- `hash-wasm` — MIT
+
+Development-only tooling includes TypeScript (Apache-2.0), esbuild (MIT), and Vitest (MIT).
+Their package metadata and license files are resolved through `browser-extension/package-lock.json`;
+`node_modules/` is not committed.
+
 ## Project licensing status
 
 The Cipherbook repository does not currently declare one root-level license for the whole

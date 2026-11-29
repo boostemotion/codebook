@@ -63,12 +63,21 @@ The device object is:
   "id": "dev_...",
   "name": "Windows",
   "status": "active",
+  "capabilities": ["desktop:full"],
   "createdAt": "2026-11-16T04:00:00Z",
   "lastSeenAt": "2026-11-16T04:00:00Z"
 }
 ```
 
 `status` is `active` or `revoked`. A revoked device also has `revokedAt`.
+
+`capabilities` is an array containing exactly one capability:
+
+- `desktop:full`: existing Windows / Android clients and all synchronization management endpoints;
+- `vault:read`: browser read-only access to key envelope, head and revisions.
+
+Requests made without a capability supported by the endpoint return
+`403 insufficient_device_capability`.
 
 ## 4. Public endpoints
 
@@ -152,6 +161,7 @@ Success: `201`
     "id": "dev_...",
     "name": "Windows",
     "status": "active",
+    "capabilities": ["desktop:full"],
     "createdAt": "2026-11-16T04:00:00Z",
     "lastSeenAt": "2026-11-16T04:00:00Z"
   },
@@ -236,9 +246,13 @@ Does not require device authentication.
 ```json
 {
   "code": "ABCD-EFGH-JKLM-NPQR",
-  "deviceName": "Android"
+  "deviceName": "Android",
+  "capabilities": ["desktop:full"]
 }
 ```
+
+`capabilities` is optional for backward compatibility. If omitted, the server grants
+`desktop:full`. Browser extensions must explicitly request `["vault:read"]`.
 
 Success: `201`
 
@@ -249,6 +263,7 @@ Success: `201`
     "id": "dev_...",
     "name": "Android",
     "status": "active",
+    "capabilities": ["desktop:full"],
     "createdAt": "2026-11-16T04:03:00Z",
     "lastSeenAt": "2026-11-16T04:03:00Z"
   },
@@ -274,6 +289,7 @@ Requires device authentication and returns active and revoked devices:
       "id": "dev_...",
       "name": "Windows",
       "status": "active",
+      "capabilities": ["desktop:full"],
       "createdAt": "2026-11-16T04:00:00Z",
       "lastSeenAt": "2026-11-16T04:01:00Z"
     }
@@ -396,6 +412,7 @@ and retry at most three times.
 | 401 | `invalid_device_token` | device token missing, invalid, or revoked |
 | 403 | `invalid_bootstrap_token` | bootstrap secret is incorrect |
 | 403 | `invalid_key_rotation_verifier` | key-envelope rotation authorization failed |
+| 403 | `insufficient_device_capability` | device role cannot use this endpoint |
 | 404 | `device_not_found` | requested device does not exist |
 | 404 | `revision_not_found` | requested revision does not exist |
 | 409 | `account_exists` | bootstrap already completed |
@@ -407,7 +424,7 @@ and retry at most three times.
 | 409 | `key_rotation_unavailable` | this account cannot rotate its key envelope |
 | 413 | `request_too_large` | JSON body exceeded 1 MiB |
 | 413 | `blob_too_large` | encrypted revision exceeded configured limit |
-| 422 | `invalid_*` | a typed field or header failed validation |
+| 422 | `invalid_*` | a typed field, header, or capability failed validation |
 | 429 | `rate_limited` | bootstrap or pairing claim limit exceeded |
 | 500 | `internal_error` | opaque server failure |
 | 503 | `storage_unavailable` | health check could not access SQLite |
@@ -422,7 +439,7 @@ The server-side foundation intentionally does not yet implement:
 - revision history listing;
 - automatic revision retention or blob garbage collection;
 - multi-account, shared vaults, organizations, or Bitwarden API compatibility;
-- Web UI, browser extension API, push notifications, or background wake-up;
+- Browser extension writes, push notifications, or background wake-up;
 - multi-node replication or high-availability failover.
 
 The Flutter client integration, Prism UI entry points, key-envelope rotation and encrypted document

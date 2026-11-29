@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,10 @@ func TestAccountPairingAndVaultRevisionFlow(t *testing.T) {
 	decodeResponse(t, response, &bootstrap)
 	if bootstrap.DeviceToken == "" || bootstrap.Account.ID == "" || bootstrap.Device.ID == "" {
 		t.Fatal("bootstrap response is missing identifiers")
+	}
+	if len(bootstrap.Device.Capabilities) != 1 ||
+		bootstrap.Device.Capabilities[0] != store.DeviceCapabilityDesktopFull {
+		t.Fatalf("unexpected bootstrap capabilities: %#v", bootstrap.Device.Capabilities)
 	}
 	firstToken := bootstrap.DeviceToken
 
@@ -432,6 +437,152 @@ func TestCurrentDeviceCannotRevokeItself(t *testing.T) {
 	closeBody(t, response)
 }
 
+func TestBrowserReadOnlyPairingCapability(t *testing.T) {
+	t.Parallel()
+	server, _ := newTestServer(t)
+	client := server.Client()
+	bootstrap := bootstrapTestAccount(t, client, server.URL)
+
+	initialDocument := []byte("encrypted-vault-revision-one")
+	response := uploadRevision(
+		t,
+		client,
+		server.URL,
+		bootstrap.DeviceToken,
+		1,
+		0,
+		"",
+		"browser-readonly-seed",
+		initialDocument,
+	)
+	assertStatus(t, response, http.StatusCreated)
+	closeBody(t, response)
+
+	response = doJSON(t, client, http.MethodPost, server.URL+"/v1/pairings", bootstrap.DeviceToken, nil)
+	assertStatus(t, response, http.StatusCreated)
+	var pairing pairingResponse
+	decodeResponse(t, response, &pairing)
+
+	response = doJSON(t, client, http.MethodPost, server.URL+"/v1/pairings/claim", "", claimPairingRequest{
+		Code:         pairing.Code,
+		DeviceName:   "Chrome Extension",
+		Capabilities: []string{store.DeviceCapabilityVaultRead},
+	})
+	assertStatus(t, response, http.StatusCreated)
+	var browser claimPairingResponse
+	decodeResponse(t, response, &browser)
+	if len(browser.Device.Capabilities) != 1 ||
+		browser.Device.Capabilities[0] != store.DeviceCapabilityVaultRead {
+		t.Fatalf("unexpected browser capabilities: %#v", browser.Device.Capabilities)
+	}
+
+	for _, path := range []string{
+		"/v1/account/key-envelope",
+		"/v1/vault/head",
+		"/v1/vault/revisions/1",
+	} {
+		response = doJSON(t, client, http.MethodGet, server.URL+path, browser.DeviceToken, nil)
+		assertStatus(t, response, http.StatusOK)
+		closeBody(t, response)
+	}
+
+	response = uploadRevision(
+		t,
+		client,
+		server.URL,
+		browser.DeviceToken,
+		2,
+		1,
+		blobstore.Hash(initialDocument),
+		"browser-readonly-write",
+		[]byte("encrypted-vault-revision-two"),
+	)
+	assertStatus(t, response, http.StatusForbidden)
+	assertErrorCode(t, response, "insufficient_device_capability")
+
+	response = doJSON(t, client, http.MethodPost, server.URL+"/v1/pairings", browser.DeviceToken, nil)
+	assertStatus(t, response, http.StatusForbidden)
+	assertErrorCode(t, response, "insufficient_device_capability")
+
+	response = doJSON(
+		t,
+		client,
+		http.MethodDelete,
+		server.URL+"/v1/devices/"+bootstrap.Device.ID,
+		browser.DeviceToken,
+		nil,
+	)
+	assertStatus(t, response, http.StatusForbidden)
+	assertErrorCode(t, response, "insufficient_device_capability")
+
+	response = doJSON(
+		t,
+		client,
+		http.MethodPut,
+		server.URL+"/v1/account/key-envelope",
+		browser.DeviceToken,
+		rotateKeyEnvelopeRequest{},
+	)
+	assertStatus(t, response, http.StatusForbidden)
+	assertErrorCode(t, response, "insufficient_device_capability")
+}
+
+func TestNormalizeDeviceCapabilities(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    []string
+		expected []string
+		message  bool
+	}{
+		{
+			name:     "omitted keeps legacy full access",
+			input:    nil,
+			expected: []string{store.DeviceCapabilityDesktopFull},
+		},
+		{
+			name:     "read only browser",
+			input:    []string{store.DeviceCapabilityVaultRead},
+			expected: []string{store.DeviceCapabilityVaultRead},
+		},
+		{
+			name:    "explicit empty is not full access",
+			input:   []string{},
+			message: true,
+		},
+		{
+			name:    "multiple capabilities are rejected",
+			input:   []string{store.DeviceCapabilityVaultRead, store.DeviceCapabilityDesktopFull},
+			message: true,
+		},
+		{
+			name:    "unknown capability is rejected",
+			input:   []string{"vault:write"},
+			message: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			actual, message := normalizeDeviceCapabilities(test.input)
+			if test.message {
+				if message == "" {
+					t.Fatal("expected validation error")
+				}
+				return
+			}
+			if message != "" {
+				t.Fatalf("unexpected validation error: %s", message)
+			}
+			if !slices.Equal(actual, test.expected) {
+				t.Fatalf("unexpected capabilities: %#v", actual)
+			}
+		})
+	}
+}
+
 func bootstrapTestAccount(
 	t *testing.T,
 	client *http.Client,
@@ -624,6 +775,15 @@ func assertStatus(t *testing.T, response *http.Response, expected int) {
 		body, _ := io.ReadAll(response.Body)
 		response.Body.Close()
 		t.Fatalf("expected status %d, got %d: %s", expected, response.StatusCode, body)
+	}
+}
+
+func assertErrorCode(t *testing.T, response *http.Response, expected string) {
+	t.Helper()
+	var failure errorResponse
+	decodeResponse(t, response, &failure)
+	if failure.Code != expected {
+		t.Fatalf("expected error code %q, got %q", expected, failure.Code)
 	}
 }
 

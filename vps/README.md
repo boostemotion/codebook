@@ -8,6 +8,7 @@ Flutter Windows / Android 共用的客户端同步 core、`VaultController` 接�
 
 - 单账号、多设备；首次初始化需要 `CIPHERBOOK_BOOTSTRAP_TOKEN`；
 - 设备 token 只保存加 pepper 的哈希；
+- 设备能力区分 `desktop:full` 与 `vault:read`，浏览器扩展只能读取加密 revision；
 - 10 分钟一次性配对码，最多 16 台活跃设备；
 - 设备列表与单设备撤销；
 - 保存不透明同步密钥信封，服务端无法派生或解开主密码；

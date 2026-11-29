@@ -2,6 +2,7 @@
 
 Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默认只以加密文件保存在当前设备，
 不需要账号、云端服务或自建后端；需要多设备协作时，可在同一局域网内验证共同主密码后双向合并。
+可选的自托管 VPS 和 Chromium 浏览器扩展用于跨网络同步与网页自动填充。
 
 当前应用版本：`1.6.6`（以 [`pubspec.yaml`](pubspec.yaml) 为唯一来源）。
 
@@ -20,6 +21,8 @@ Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默�
   接收端完成合并后会显示同步成功提醒。
 - VPS 远程同步核心：自托管 Go 服务端、设备配对、加密 revision 和客户端控制器接口已实现；
   主密码修改后的 key envelope 轮换和 Prism UI 入口也已实现；真实设备端到端验收仍待完成。
+- 浏览器自动填充：Chrome / Edge 扩展直接连接 VPS，以只读设备读取并解密密码库；
+  用户点击登录项后填充用户名、密码和 TOTP，不自动提交。
 - Bitwarden 数据桥接：未加密 JSON / CSV 导入导出、重复候选人工核验、来源 ID 回写，
   并可按 Bitwarden 基线只导出缺失条目。
 - 快速解锁：Android 强生物识别、Windows Hello；默认冷启动先验证一次主密码，也可逐设备开启
@@ -32,6 +35,7 @@ Cipherbook 是一个本地优先的 Android / Windows 密码库。密码库默�
 | --- | --- | --- |
 | Windows 10/11 | 支持 | Flutter 桌面应用；Windows Hello + DPAPI 快速解锁 |
 | Android 7.0+ / API 24+ | 支持 | Flutter 应用；快速解锁要求设备支持强生物识别 |
+| Chrome / Edge 123+ | 开发中 | Manifest V3 扩展；本地构建已完成，尚未发布到扩展商店 |
 | iOS / iPadOS | 规划中 | 尚无宿主工程、Keychain / Face ID、文件保存、局域网权限和签名配置 |
 
 iOS 的当前边界和未来接入条件见 [`docs/ios.md`](docs/ios.md)。不要把 Android 或 Windows
@@ -63,6 +67,7 @@ flutter run -d <device-id>
 - [`docs/README.md`](docs/README.md)：文档索引和阅读顺序；
 - [`docs/architecture.md`](docs/architecture.md)：分层、加密文件、同步和 Bitwarden 桥接；
 - [`docs/security.md`](docs/security.md)：资产、信任边界、快速解锁和部署风险；
+- [`docs/browser-extension.md`](docs/browser-extension.md)：浏览器扩展、只读设备、Passkey PRF 和安装入口；
 - [`docs/development.md`](docs/development.md)：Windows、Android、测试和常见构建问题；
 - [`docs/release.md`](docs/release.md)：版本、构建、产物校验和正式发布阻断项；
 - [`docs/ios.md`](docs/ios.md)：iOS 未支持状态、所需工作和未来真机/上架路径；
@@ -152,6 +157,7 @@ android/          Android 宿主、Keystore、Biometric 和网络桥接
 windows/          Windows 宿主、Windows Hello 和 DPAPI 桥接
 packaging/        Windows IExpress 安装器
 vps/              可选自托管远程同步服务端（Go，开发中）
+browser-extension/ Chromium Manifest V3 自动填充扩展
 docs/             架构、前端、设计、安全、开发和发布文档
 test/             单元测试和 Flutter 流程测试
 tool/             调试种子、图标和本地工具脚本
@@ -171,6 +177,21 @@ flutter analyze --no-pub lib test
 flutter test --no-pub
 ```
 
+浏览器扩展：
+
+```powershell
+cd browser-extension
+npm run typecheck
+npm test
+npm run build
+```
+
+Windows 端默认打开 Chrome Web Store 搜索页。正式详情页可在构建时配置：
+
+```powershell
+flutter build windows --release --dart-define=CIPHERBOOK_BROWSER_EXTENSION_URL=https://chromewebstore.google.com/detail/...
+```
+
 发布前还需构建两个平台：
 
 ```powershell
@@ -185,6 +206,8 @@ flutter build windows --release --no-pub
 
 - VPS 同步的 Flutter core、控制器和 Prism UI 已实现，但尚未完成真实设备联调、生产数据库迁移
   和弱 VPS 长时间运行验证；当前不应把开发中的 `vps/` 能力描述为经过生产验证的云同步服务。
+- 浏览器扩展目前通过开发者模式加载；正式 Chrome Web Store / Edge Add-ons 发布、固定扩展 ID、
+  真实 Windows Hello PRF 验收和第三方安全审计尚未完成。
 - 旧的 VPS 开发数据库如果是在 key envelope 轮换字段加入前创建的，没有
   `keyRotationVerifier`，需要重新初始化后才能轮换 envelope。
 - iOS 版本尚未工程化；Windows 不能直接完成 iOS 构建和签名，详见 [`docs/ios.md`](docs/ios.md)。

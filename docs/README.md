@@ -11,6 +11,7 @@ Cipherbook 的文档按“先理解边界，再开发和发布”的顺序组织
 | [`architecture.md`](architecture.md) | 分层、密码库格式、局域网同步和 Bitwarden 桥接 | 开发者 |
 | [`security.md`](security.md) | 资产、信任边界、快速解锁和已知风险 | 开发者、发布者 |
 | [`remote-sync-client.md`](remote-sync-client.md) | VPS 客户端密钥链、加密文档、同步流程和当前边界 | 客户端开发者、安全评审 |
+| [`browser-extension.md`](browser-extension.md) | Chrome / Edge 扩展、VPS 只读设备、Passkey PRF、权限和 Windows 安装入口 | 产品、客户端开发者、服务端开发者、安全评审 |
 | [`development.md`](development.md) | Windows / Android 开发、构建、ADB 和排错 | 开发者 |
 | [`frontend.md`](frontend.md) | 当前 Prism 前端结构、数据边界、回退入口和截图测试 | 前端开发者 |
 | [`design/README.md`](design/README.md) | 当前视觉基线、响应式截图和更新方式 | 前端开发者、设计评审 |

@@ -50,9 +50,18 @@ func (s *Store) BootstrapAccount(ctx context.Context, input BootstrapInput) (Pri
 
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO devices(
-			id, account_id, name, token_hash, status, created_at_ms, last_seen_at_ms
-		) VALUES(?, ?, ?, ?, 'active', ?, ?)
-	`, input.DeviceID, input.AccountID, input.DeviceName, input.TokenHash, nowMs, nowMs)
+			id, account_id, name, token_hash, status, capabilities,
+			created_at_ms, last_seen_at_ms
+		) VALUES(?, ?, ?, ?, 'active', ?, ?, ?)
+	`,
+		input.DeviceID,
+		input.AccountID,
+		input.DeviceName,
+		input.TokenHash,
+		DeviceCapabilityDesktopFull,
+		nowMs,
+		nowMs,
+	)
 	if err != nil {
 		return Principal{}, fmt.Errorf("insert bootstrap device: %w", err)
 	}
@@ -74,12 +83,13 @@ func (s *Store) BootstrapAccount(ctx context.Context, input BootstrapInput) (Pri
 			UpdatedAt:           input.Now,
 		},
 		Device: Device{
-			ID:         input.DeviceID,
-			AccountID:  input.AccountID,
-			Name:       input.DeviceName,
-			Status:     "active",
-			CreatedAt:  input.Now,
-			LastSeenAt: input.Now,
+			ID:           input.DeviceID,
+			AccountID:    input.AccountID,
+			Name:         input.DeviceName,
+			Status:       "active",
+			Capabilities: []string{DeviceCapabilityDesktopFull},
+			CreatedAt:    input.Now,
+			LastSeenAt:   input.Now,
 		},
 	}, nil
 }
@@ -146,7 +156,8 @@ func (s *Store) GetPrincipalByTokenHash(ctx context.Context, tokenHash []byte) (
 			a.kdf_iterations, a.kdf_parallelism, a.kdf_salt,
 			a.wrapped_sync_dek, a.key_generation, a.envelope_revision,
 			a.key_rotation_verifier, a.created_at_ms, a.updated_at_ms,
-			d.id, d.name, d.status, d.created_at_ms, d.last_seen_at_ms, d.revoked_at_ms
+			d.id, d.name, d.status, d.capabilities,
+			d.created_at_ms, d.last_seen_at_ms, d.revoked_at_ms
 		FROM devices d
 		JOIN accounts a ON a.id = d.account_id
 		WHERE d.token_hash = ? AND d.status = 'active'

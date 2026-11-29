@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -177,7 +178,94 @@ void main() {
       throwsA(isA<RemoteSyncCryptoException>()),
     );
   });
+
+  test('opens the shared Dart and browser wire-format vector', () async {
+    final vector =
+        jsonDecode(
+              File(
+                'test/fixtures/remote_sync_wire_vector.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final kdfJson = vector['kdf'] as Map<String, dynamic>;
+    final envelopeJson = vector['keyEnvelope'] as Map<String, dynamic>;
+    final wrappedJson = envelopeJson['wrappedSyncDek'] as Map<String, dynamic>;
+    final salt = _fromHex(kdfJson['saltHex'] as String);
+    final envelope = RemoteSyncKeyEnvelope(
+      kdf: KdfConfig(
+        memoryKiB: envelopeJson['memoryKiB'] as int,
+        iterations: envelopeJson['iterations'] as int,
+        parallelism: envelopeJson['parallelism'] as int,
+        salt: salt,
+      ),
+      wrappedSyncDek: Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'nonce': base64Encode(_fromHex(wrappedJson['nonceHex'] as String)),
+            'cipherText': base64Encode(
+              _fromHex(wrappedJson['cipherTextHex'] as String),
+            ),
+            'mac': base64Encode(_fromHex(wrappedJson['macHex'] as String)),
+          }),
+        ),
+      ),
+      keyGeneration: envelopeJson['keyGeneration'] as int,
+      envelopeRevision: envelopeJson['envelopeRevision'] as int,
+    );
+    final crypto = RemoteSyncCryptoService();
+    final opened = await crypto.openKeyEnvelope(
+      envelope: envelope,
+      password: kdfJson['password'] as String,
+    );
+
+    expect(_toHex(opened.syncKek), kdfJson['derivedKekHex']);
+    expect(_toHex(opened.syncDek), vector['syncDekHex']);
+
+    final documentJson = vector['vaultDocument'] as Map<String, dynamic>;
+    final payloadJson = documentJson['payload'] as Map<String, dynamic>;
+    final document = RemoteVaultDocument(
+      accountId: documentJson['accountId'] as String,
+      keyGeneration: documentJson['keyGeneration'] as int,
+      revision: documentJson['revision'] as int,
+      parentHash: documentJson['parentHash'] as String,
+      payload: CipherPayload(
+        nonce: _fromHex(payloadJson['nonceHex'] as String),
+        cipherText: _fromHex(payloadJson['cipherTextHex'] as String),
+        mac: _fromHex(payloadJson['macHex'] as String),
+      ),
+      createdAt: DateTime.parse(documentJson['createdAt'] as String),
+    );
+    final plaintext = await crypto.decryptSecret(
+      payload: document.payload,
+      wrappingKey: opened.syncDek,
+      aad: RemoteSyncCryptoService.vaultDocumentAad(document),
+    );
+    expect(utf8.decode(plaintext), vector['vaultPlaintextJson']);
+
+    final vault = await crypto.decryptVault(
+      bytes: document.encode(),
+      accountId: document.accountId,
+      expectedRevision: document.revision,
+      keyMaterial: opened,
+    );
+    expect(vault.activeItems.map((item) => item.title), ['Cross-language']);
+  });
 }
+
+Uint8List _fromHex(String value) {
+  if (value.length.isOdd) {
+    throw const FormatException(
+      'Hex input must contain an even number of digits.',
+    );
+  }
+  return Uint8List.fromList([
+    for (var index = 0; index < value.length; index += 2)
+      int.parse(value.substring(index, index + 2), radix: 16),
+  ]);
+}
+
+String _toHex(List<int> value) =>
+    value.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 
 Future<Uint8List> _testKeyDeriver(String password, KdfConfig kdf) async {
   final input = <int>[

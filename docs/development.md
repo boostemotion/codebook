@@ -129,6 +129,33 @@ iOS 接入前还需要 Keychain / Face ID、系统分享导出、本地网络权
 所需工作、可选分发方式及验收条件统一记录在 [`ios.md`](ios.md)。在该文档列出的验收条件完成前，
 不要添加“支持 iOS”的构建说明或发布声明。
 
+## 浏览器扩展
+
+扩展独立于 Flutter 应用构建，源码位于 [`../browser-extension/`](../browser-extension/)：
+
+```powershell
+cd browser-extension
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+产物位于 `browser-extension\dist\`。在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式，
+选择“加载已解压的扩展程序”，加载该目录。
+
+浏览器扩展测试覆盖 TOTP、完整 origin 匹配、XChaCha20-Poly1305 和 URL/权限边界；Dart 与
+TypeScript 共用 `test/fixtures/remote_sync_wire_vector.json`，验证 Argon2id、密钥信封和密码库
+文档能互相解开。VPS capability 仍需运行：
+
+```powershell
+cd vps
+go test ./...
+```
+
+正式商店发布和真实 Windows Hello PRF 验收尚未完成，详细边界见
+[`browser-extension.md`](browser-extension.md)。
+
 ## 调试密码库
 
 Debug 模式可以通过编译参数创建固定测试密码库：

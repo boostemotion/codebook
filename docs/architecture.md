@@ -168,6 +168,12 @@ B 有而 A 没有的条目都可以进入最终合集。网络请求不在全局
 进行中。客户端格式见 [`remote-sync-client.md`](remote-sync-client.md)，协议和服务端状态见
 [`../vps/README.md`](../vps/README.md)。
 
+[`../browser-extension/`](../browser-extension/) 是独立 Manifest V3 客户端，直接读取 VPS 只读
+revision，不经过 Flutter 或 Native Messaging。VPS 为浏览器设备签发独立的 `vault:read` 能力；
+扩展在后台解密密码库、在弹窗中显示匹配条目，并且只在用户选择后把一个条目的用户名、密码和
+TOTP 交给内容脚本。权限、密钥缓存和网站匹配边界见
+[`browser-extension.md`](browser-extension.md)。
+
 ## Bitwarden 桥接
 
 `BitwardenInterchangeService` 只处理未加密 JSON/CSV 交换文件，不把 Bitwarden 云端 API

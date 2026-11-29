@@ -59,15 +59,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /v1/server-info", s.handleServerInfo)
 	mux.HandleFunc("POST /v1/account/bootstrap", s.handleBootstrap)
-	mux.HandleFunc("GET /v1/account/key-envelope", s.requireAuth(s.handleKeyEnvelope))
-	mux.HandleFunc("PUT /v1/account/key-envelope", s.requireAuth(s.handleRotateKeyEnvelope))
-	mux.HandleFunc("POST /v1/pairings", s.requireAuth(s.handleCreatePairing))
+	mux.HandleFunc("GET /v1/account/key-envelope", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleKeyEnvelope))
+	mux.HandleFunc("PUT /v1/account/key-envelope", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleRotateKeyEnvelope))
+	mux.HandleFunc("POST /v1/pairings", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleCreatePairing))
 	mux.HandleFunc("POST /v1/pairings/claim", s.handleClaimPairing)
-	mux.HandleFunc("GET /v1/devices", s.requireAuth(s.handleListDevices))
-	mux.HandleFunc("DELETE /v1/devices/{deviceID}", s.requireAuth(s.handleRevokeDevice))
-	mux.HandleFunc("GET /v1/vault/head", s.requireAuth(s.handleHead))
-	mux.HandleFunc("GET /v1/vault/revisions/{revision}", s.requireAuth(s.handleDownloadRevision))
-	mux.HandleFunc("PUT /v1/vault/revisions/{revision}", s.requireAuth(s.handleUploadRevision))
+	mux.HandleFunc("GET /v1/devices", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleListDevices))
+	mux.HandleFunc("DELETE /v1/devices/{deviceID}", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleRevokeDevice))
+	mux.HandleFunc("GET /v1/vault/head", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleHead))
+	mux.HandleFunc("GET /v1/vault/revisions/{revision}", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleDownloadRevision))
+	mux.HandleFunc("PUT /v1/vault/revisions/{revision}", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleUploadRevision))
 	return s.recoverPanic(s.logRequests(s.securityHeaders(mux)))
 }
 
@@ -120,6 +120,24 @@ func (s *Server) requireAuth(
 		_ = s.store.TouchDevice(r.Context(), principal.Device.ID, time.Now().UnixMilli())
 		next(w, r, principal)
 	}
+}
+
+func (s *Server) requireCapability(
+	capability string,
+	next func(http.ResponseWriter, *http.Request, store.Principal),
+) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request, principal store.Principal) {
+		if !store.DeviceHasCapability(principal.Device, capability) {
+			writeError(
+				w,
+				http.StatusForbidden,
+				"insufficient_device_capability",
+				"this browser or device does not have the required capability",
+			)
+			return
+		}
+		next(w, r, principal)
+	})
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

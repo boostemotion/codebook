@@ -47,12 +47,13 @@ type accountResponse struct {
 }
 
 type deviceResponse struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	LastSeenAt time.Time  `json:"lastSeenAt"`
-	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Status       string     `json:"status"`
+	Capabilities []string   `json:"capabilities"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	LastSeenAt   time.Time  `json:"lastSeenAt"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
 }
 
 type bootstrapResponse struct {
@@ -68,8 +69,9 @@ type pairingResponse struct {
 }
 
 type claimPairingRequest struct {
-	Code       string `json:"code"`
-	DeviceName string `json:"deviceName"`
+	Code         string   `json:"code"`
+	DeviceName   string   `json:"deviceName"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 type claimPairingResponse struct {
@@ -275,6 +277,11 @@ func (s *Server) handleClaimPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_pairing_code", "pairing code is invalid or expired")
 		return
 	}
+	capabilities, message := normalizeDeviceCapabilities(request.Capabilities)
+	if message != "" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_device_capabilities", message)
+		return
+	}
 
 	deviceID, err := s.auth.NewDeviceID()
 	if err != nil {
@@ -287,11 +294,12 @@ func (s *Server) handleClaimPairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	principal, err := s.store.ClaimPairing(r.Context(), store.ClaimPairingInput{
-		CodeHash:   s.auth.PairingCodeHash(request.Code),
-		DeviceID:   deviceID,
-		DeviceName: request.DeviceName,
-		TokenHash:  s.auth.DeviceTokenHash(deviceToken),
-		Now:        time.Now().UTC(),
+		CodeHash:     s.auth.PairingCodeHash(request.Code),
+		DeviceID:     deviceID,
+		DeviceName:   request.DeviceName,
+		Capabilities: capabilities,
+		TokenHash:    s.auth.DeviceTokenHash(deviceToken),
+		Now:          time.Now().UTC(),
 	})
 	if errors.Is(err, store.ErrInvalidPairing) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_pairing_code", "pairing code is invalid or expired")
@@ -439,12 +447,29 @@ func accountDTO(account store.Account) accountResponse {
 
 func deviceDTO(device store.Device) deviceResponse {
 	return deviceResponse{
-		ID:         device.ID,
-		Name:       device.Name,
-		Status:     device.Status,
-		CreatedAt:  device.CreatedAt,
-		LastSeenAt: device.LastSeenAt,
-		RevokedAt:  device.RevokedAt,
+		ID:           device.ID,
+		Name:         device.Name,
+		Status:       device.Status,
+		Capabilities: append([]string(nil), device.Capabilities...),
+		CreatedAt:    device.CreatedAt,
+		LastSeenAt:   device.LastSeenAt,
+		RevokedAt:    device.RevokedAt,
+	}
+}
+
+func normalizeDeviceCapabilities(values []string) ([]string, string) {
+	if values == nil {
+		return []string{store.DeviceCapabilityDesktopFull}, ""
+	}
+	if len(values) != 1 {
+		return nil, "capabilities must contain exactly one supported capability"
+	}
+	capability := strings.TrimSpace(values[0])
+	switch capability {
+	case store.DeviceCapabilityDesktopFull, store.DeviceCapabilityVaultRead:
+		return []string{capability}, ""
+	default:
+		return nil, "capabilities contains an unsupported value"
 	}
 }
 

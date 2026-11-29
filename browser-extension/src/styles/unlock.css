@@ -1,0 +1,84 @@
+.unlock-body {
+  min-width: 360px;
+  min-height: 100vh;
+}
+
+.unlock-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+}
+
+.unlock-card {
+  width: min(430px, 100%);
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--base);
+}
+
+.unlock-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--raised);
+}
+
+.unlock-mark {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--raised);
+  color: var(--accent);
+}
+
+.unlock-mark svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.unlock-head h1 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.unlock-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.unlock-form {
+  display: grid;
+  gap: 10px;
+  padding-top: 20px;
+}
+
+.unlock-form .primary-action {
+  margin-top: 4px;
+}
+
+.unlock-card > .primary-action,
+.unlock-card > .secondary-action {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.unlock-note {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.unlock-note.is-error {
+  color: #f0b4af;
+}
