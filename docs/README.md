@@ -17,7 +17,7 @@ Cipherbook 的文档按“先理解边界，再开发和发布”的顺序组织
 | [`design/README.md`](design/README.md) | 当前视觉基线、响应式截图和更新方式 | 前端开发者、设计评审 |
 | [`release.md`](release.md) | 版本规则、发布检查、产物校验和阻断项 | 发布者 |
 | [`ios.md`](ios.md) | iOS 当前状态、缺失能力、未来编译和上架路径 | iOS 开发者 |
-| [`../vps/README.md`](../vps/README.md) | 开发中的自托管 VPS 同步服务端、协议和部署入口 | 后端开发者、部署者 |
+| [`../vps/README.md`](../vps/README.md) | 自托管 VPS 同步服务端、协议、升级和部署入口 | 后端开发者、部署者 |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | 修改原则、测试、提交和 Pull Request 要求 | 贡献者 |
 | [`../SECURITY.md`](../SECURITY.md) | 安全漏洞私密报告范围 | 所有报告者 |
 | [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Prism、FlClash 和适配代码的上游归属与许可证 | 发布者、复用者 |
