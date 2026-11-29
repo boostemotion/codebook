@@ -75,7 +75,11 @@ function Get-ExistingInstallDirectory {
     return $null
 }
 
-if (Get-Process -Name 'cipherbook' -ErrorAction SilentlyContinue) {
+$runningCipherbook = @(
+    Get-Process -Name 'cipherbook' -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessName -ieq 'cipherbook' }
+)
+if ($runningCipherbook.Count -gt 0) {
     Show-InstallerMessage `
         'Cipherbook is currently running. Save your work, close Cipherbook, and run the installer again.' `
         ([System.Windows.Forms.MessageBoxIcon]::Warning)
@@ -104,7 +108,46 @@ $archive = Join-Path $source 'cipherbook-payload.zip'
 if (-not (Test-Path -LiteralPath $archive)) {
     throw 'Installer payload is missing cipherbook-payload.zip.'
 }
-Expand-Archive -LiteralPath $archive -DestinationPath $target -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$targetRoot = [IO.Path]::GetFullPath($target).TrimEnd('\') + '\'
+$zip = [IO.Compression.ZipFile]::OpenRead($archive)
+try {
+    foreach ($entry in $zip.Entries) {
+        $destination = [IO.Path]::GetFullPath(
+            (Join-Path $targetRoot $entry.FullName)
+        )
+        if (-not $destination.StartsWith(
+            $targetRoot,
+            [StringComparison]::OrdinalIgnoreCase
+        )) {
+            throw "Installer payload contains an unsafe path: $($entry.FullName)"
+        }
+        if ([string]::IsNullOrEmpty($entry.Name)) {
+            New-Item -ItemType Directory -Path $destination -Force | Out-Null
+            continue
+        }
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) `
+            -Force | Out-Null
+        $input = $entry.Open()
+        try {
+            $output = [IO.File]::Open(
+                $destination,
+                [IO.FileMode]::Create,
+                [IO.FileAccess]::Write,
+                [IO.FileShare]::None
+            )
+            try {
+                $input.CopyTo($output)
+            } finally {
+                $output.Dispose()
+            }
+        } finally {
+            $input.Dispose()
+        }
+    }
+} finally {
+    $zip.Dispose()
+}
 $iconSource = Join-Path $source 'cipherbook.ico'
 $iconTarget = Join-Path $target 'cipherbook.ico'
 if (Test-Path -LiteralPath $iconSource) {

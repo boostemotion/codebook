@@ -24,7 +24,7 @@ $iexpressPath = Join-Path $env:WINDIR 'System32\iexpress.exe'
 $cmdPath = Join-Path $env:WINDIR 'System32\cmd.exe'
 
 if (-not (Test-Path -LiteralPath (Join-Path $releasePath 'cipherbook.exe'))) {
-    throw "找不到 Windows Release 产物: $releasePath。请先执行 flutter build windows --release。"
+    throw "Windows release not found: $releasePath. Run flutter build windows --release first."
 }
 $binaryVersion = (Get-Item -LiteralPath (Join-Path $releasePath 'cipherbook.exe')).VersionInfo
 if ($binaryVersion.FileMajorPart -ne [int]$appVersion.Split('.')[0] -or
@@ -33,7 +33,7 @@ if ($binaryVersion.FileMajorPart -ne [int]$appVersion.Split('.')[0] -or
     throw 'Windows release version does not match pubspec.yaml. Rebuild before packaging.'
 }
 if (-not (Test-Path -LiteralPath $iexpressPath)) {
-    throw "找不到 Windows IExpress: $iexpressPath"
+    throw "Windows IExpress not found: $iexpressPath"
 }
 
 $outputDirectory = Split-Path -Parent $OutputPath
@@ -82,7 +82,7 @@ SourceFiles=SourceFiles
 [Strings]
 InstallPrompt=
 DisplayLicense=
-FinishMessage=Cipherbook $appVersion installation completed.
+FinishMessage=
 TargetName=$OutputPath
 FriendlyName=Cipherbook $appVersion
 AppLaunched=$cmdPath /c install.cmd
@@ -126,16 +126,16 @@ SourceFiles0=$stagingPath
     } while ((Get-Date) -lt $deadline)
     if (-not (Test-Path -LiteralPath $OutputPath) -or
         (Get-Item -LiteralPath $OutputPath).Length -le 1MB) {
-        throw "IExpress 未生成完整目标文件: $OutputPath"
+        throw "IExpress did not create a complete package: $OutputPath"
     }
 
     $package = Get-Item -LiteralPath $OutputPath
-    Write-Host "已生成: $($package.FullName)"
-    Write-Host "大小: $([math]::Round($package.Length / 1MB, 2)) MB"
+    Write-Host "Created: $($package.FullName)"
+    Write-Host "Size: $([math]::Round($package.Length / 1MB, 2)) MB"
 }
 finally {
     if ($env:KEEP_CIPHERBOOK_STAGING -eq '1') {
-        Write-Host "保留打包临时目录: $stagingPath"
+        Write-Host "Keeping staging directory: $stagingPath"
     } elseif (Test-Path -LiteralPath $stagingPath) {
         Remove-Item -LiteralPath $stagingPath -Recurse -Force
     }
