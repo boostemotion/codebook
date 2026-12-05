@@ -319,12 +319,18 @@ function buildFastUnlockSection(): HTMLElement {
     element(
       "strong",
       "",
-      snapshot?.fastUnlock.enabled ? "本机快速解锁已启用" : "使用主密码解锁",
+      snapshot?.fastUnlock.enabled
+        ? "本机快速解锁已启用"
+        : snapshot?.fastUnlock.rpId
+          ? "旧快速解锁需要重新绑定"
+          : "使用主密码解锁",
     ),
     element(
       "span",
       "",
-      "验证只解开本机缓存的设备令牌和同步密钥，不上传指纹或主密码。",
+      snapshot?.fastUnlock.rpId && !snapshot.fastUnlock.enabled
+        ? "旧版本记录与当前扩展来源不匹配。请重新启用一次，主密码无需上传。"
+        : "验证只解开本机缓存的设备令牌和同步密钥，不上传指纹或主密码。",
     ),
   );
   state.append(copy);

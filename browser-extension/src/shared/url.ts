@@ -63,6 +63,85 @@ export function isFillableOrigin(origin: string): boolean {
 }
 
 export function itemMatchesOrigin(itemUrl: string, origin: string): boolean {
-  const itemOrigin = topLevelOrigin(itemUrl);
-  return itemOrigin !== null && itemOrigin === origin;
+  const item = parseWebsite(itemUrl);
+  const page = parseWebsite(origin);
+  if (!item || !page) {
+    return false;
+  }
+  return (
+    item.hostname === page.hostname &&
+    (item.port === page.port || item.port === "") &&
+    (item.protocol === page.protocol || item.protocol === "http:")
+  );
+}
+
+interface Website {
+  protocol: string;
+  hostname: string;
+  port: string;
+}
+
+function parseWebsite(value: string): Website | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  for (const candidate of websiteCandidates(trimmed)) {
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
+        continue;
+      }
+      const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+      if (!hostname) {
+        continue;
+      }
+      return {
+        protocol: url.protocol,
+        hostname: hostname.startsWith("www.") ? hostname.slice(4) : hostname,
+        port: normalizedPort(url, originalPort(trimmed)),
+      };
+    } catch {
+      // Try the next supported input form.
+    }
+  }
+  return null;
+}
+
+function websiteCandidates(value: string): string[] {
+  const candidates = [value];
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) {
+    return candidates;
+  }
+  if (/^(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(value)) {
+    candidates.push(`http://${value}`);
+    candidates.push(`https://${value}`);
+    return candidates;
+  }
+  candidates.push(`https://${value}`);
+  candidates.push(`http://${value}`);
+  return candidates;
+}
+
+function originalPort(value: string): string | null {
+  const match = value.match(/^[a-z][a-z\d+.-]*:\/\/(?:\[[^\]]+\]|[^/?#:]+):(\d+)(?:[/?#]|$)/i);
+  return match?.[1] ?? null;
+}
+
+function normalizedPort(url: URL, explicit: string | null): string {
+  return explicit ?? (url.protocol === "https:" ? "443" : "");
+}
+
+export function usesExtensionWebAuthnOrigin(
+  storedRpId: string | undefined,
+  extensionUrl: string,
+): boolean {
+  if (!storedRpId) {
+    return false;
+  }
+  try {
+    return storedRpId === new URL(extensionUrl).hostname;
+  } catch {
+    return false;
+  }
 }

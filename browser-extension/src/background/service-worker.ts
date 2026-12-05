@@ -32,6 +32,7 @@ import {
   isFillableOrigin,
   itemMatchesOrigin,
   topLevelOrigin,
+  usesExtensionWebAuthnOrigin,
 } from "../shared/url.js";
 import { VpsClient } from "../api/vps-client.js";
 import { decryptVaultRevision } from "../crypto/crypto.js";
@@ -133,7 +134,7 @@ async function handleRequest(
       if (!item) {
         throw new Error("密码条目不存在或已删除。");
       }
-      if (!itemMatchesOrigin(item.url, origin)) {
+      if (!request.allowMismatchedOrigin && !itemMatchesOrigin(item.url, origin)) {
         throw new Error("当前网站与密码条目地址不匹配。");
       }
       const credential: FillCredential = {
@@ -170,13 +171,18 @@ async function handleRequest(
       if (!state.account) {
         throw new Error("尚未配对 VPS。");
       }
+      if (state.account.fastUnlock?.rpId &&
+          !usesExtensionWebAuthnOrigin(
+            state.account.fastUnlock.rpId,
+            chrome.runtime.getURL(""),
+          )) {
+        await removeFastUnlock();
+      }
       return {
         serverUrl: session.serverUrl,
         accountId: session.accountId,
         credentialId: state.account.fastUnlock?.credentialId,
-        rpId:
-          state.account.fastUnlock?.rpId ??
-          new URL(session.serverUrl).hostname,
+        rpId: extensionWebAuthnRpId(),
         prfSalt: state.account.fastUnlock?.prfSalt,
       };
     }
@@ -251,7 +257,11 @@ async function getSnapshot(sessionOverride?: SessionState): Promise<AppSnapshot>
       : undefined,
     settings: state.settings,
     fastUnlock: {
-      enabled: account?.fastUnlock !== undefined,
+      enabled: account?.fastUnlock !== undefined &&
+        usesExtensionWebAuthnOrigin(
+          account.fastUnlock.rpId,
+          chrome.runtime.getURL(""),
+        ),
       credentialId: account?.fastUnlock?.credentialId,
       rpId: account?.fastUnlock?.rpId,
       prfSalt: account?.fastUnlock?.prfSalt,
@@ -290,6 +300,10 @@ async function resolveTargetTab(
   return tab;
 }
 
+function extensionWebAuthnRpId(): string {
+  return new URL(chrome.runtime.getURL('')).hostname;
+}
+
 function listCredentialSummaries(
   session: SessionState,
   origin: string,
@@ -301,17 +315,19 @@ function listCredentialSummaries(
       (item) =>
         item.kind === "login" &&
         item.deletedAt === null &&
-        itemMatchesOrigin(item.url, origin),
+        ((normalizedQuery.length === 0 && itemMatchesOrigin(item.url, origin)) ||
+          (normalizedQuery.length > 0 &&
+            (itemMatchesOrigin(item.url, origin) ||
+              [item.title, item.username, item.url].some((value) =>
+                value.toLocaleLowerCase().includes(normalizedQuery),
+              )))),
     )
-    .filter((item) => {
-      if (!normalizedQuery) {
-        return true;
-      }
-      return [item.title, item.username, item.url].some((value) =>
-        value.toLocaleLowerCase().includes(normalizedQuery),
-      );
-    })
     .sort((left, right) => {
+      const leftExact = itemMatchesOrigin(left.url, origin);
+      const rightExact = itemMatchesOrigin(right.url, origin);
+      if (leftExact !== rightExact) {
+        return leftExact ? -1 : 1;
+      }
       if (left.favorite !== right.favorite) {
         return left.favorite ? -1 : 1;
       }

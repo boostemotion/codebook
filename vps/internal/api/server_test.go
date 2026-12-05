@@ -244,6 +244,58 @@ func TestAccountPairingAndVaultRevisionFlow(t *testing.T) {
 	closeBody(t, response)
 }
 
+func TestCORSAllowsExtensionOriginsOnly(t *testing.T) {
+	t.Parallel()
+	server, _ := newTestServer(t)
+	client := server.Client()
+
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/v1/server-info", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", "chrome-extension://cpoaeblcgepednbhlnelbeaajgkpoecm")
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	assertStatus(t, response, http.StatusOK)
+	if got := response.Header.Get("Access-Control-Allow-Origin"); got != "chrome-extension://cpoaeblcgepednbhlnelbeaajgkpoecm" {
+		t.Fatalf("unexpected CORS origin: %q", got)
+	}
+	if !strings.Contains(strings.ToLower(response.Header.Get("Access-Control-Expose-Headers")), "x-cipherbook-blob-hash") {
+		t.Fatalf("vault response headers are not exposed: %q", response.Header.Get("Access-Control-Expose-Headers"))
+	}
+
+	request, err = http.NewRequest(http.MethodOptions, server.URL+"/v1/vault/head", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", "chrome-extension://cpoaeblcgepednbhlnelbeaajgkpoecm")
+	request.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	request.Header.Set("Access-Control-Request-Headers", "Authorization")
+	response, err = client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	assertStatus(t, response, http.StatusNoContent)
+
+	request, err = http.NewRequest(http.MethodGet, server.URL+"/v1/server-info", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", "https://evil.example")
+	response, err = client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if got := response.Header.Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("web origin unexpectedly allowed: %q", got)
+	}
+}
+
 func TestIdempotencyKeyCannotBeReusedForDifferentContent(t *testing.T) {
 	t.Parallel()
 	server, _ := newTestServer(t)

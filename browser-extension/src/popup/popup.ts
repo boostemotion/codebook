@@ -41,7 +41,7 @@ async function render(refreshVault = false): Promise<void> {
       candidates = await request<CredentialSummary[]>({
         type: "listCredentials",
         origin: activeOrigin,
-        query,
+        query: "",
       });
     } catch (error) {
       candidates = [];
@@ -128,6 +128,7 @@ function paintLocked(): void {
     const fast = button("使用 Windows Hello / 指纹", "secondary-action", () => {
       void openPasskeyUnlock();
     });
+    fast.title = "使用系统验证解锁";
     shell.content.append(fast);
   }
   paintNotice(shell.content);
@@ -190,10 +191,30 @@ function paintCandidates(): void {
     empty.append(title, body);
     list.append(empty);
   } else {
-    for (const candidate of candidates) {
-      list.append(candidateRow(candidate));
+    const exact = candidates.filter((candidate) => candidate.exactOrigin);
+    const other = candidates.filter((candidate) => !candidate.exactOrigin);
+    if (exact.length > 0 && other.length > 0) {
+      list.append(resultSection('当前网站', exact));
+      if (query.trim()) {
+        list.append(resultSection('搜索结果', other));
+      }
+    } else if (exact.length > 0) {
+      for (const candidate of exact) list.append(candidateRow(candidate));
+    } else {
+      list.append(messageBlock('其他网站的登录项', 'result-label'));
+      for (const candidate of other) list.append(candidateRow(candidate));
     }
   }
+}
+
+function resultSection(
+  label: string,
+  items: CredentialSummary[],
+): HTMLElement {
+  const section = element('section', 'result-section');
+  section.append(messageBlock(label, 'result-label'));
+  for (const candidate of items) section.append(candidateRow(candidate));
+  return section;
 }
 
 function candidateRow(candidate: CredentialSummary): HTMLElement {
@@ -226,8 +247,11 @@ function candidateRow(candidate: CredentialSummary): HTMLElement {
       await request<FillCredential>({
         type: "requestFill",
         itemId: candidate.id,
+        allowMismatchedOrigin: !candidate.exactOrigin,
       });
-      notice = "已填充，不会自动提交表单。";
+      notice = candidate.exactOrigin
+        ? "已填充，不会自动提交表单。"
+        : "网址不同，已按你的选择填充。";
     } catch (error) {
       notice = messageOf(error);
     }
@@ -293,7 +317,8 @@ function baseShell(status: string, meta: string): {
     element("strong", "", "Cipherbook"),
     element("span", "", status),
   );
-  header.append(brand, brandCopy, element("span", "header-state", meta));
+  header.append(brand, brandCopy);
+  header.append(element("span", "header-state", meta));
   const content = element("div", "popup-content");
   const footer = element("footer", "popup-footer");
   root.append(header, content, footer);

@@ -65,6 +65,16 @@ function paint(): void {
   app.replaceChildren(card);
 }
 
+function passkeySupportMessage(): string | null {
+  if (!window.isSecureContext) {
+    return "系统指纹验证只能在 Chrome 扩展页面或 HTTPS 页面中使用。请重新打开扩展后点“使用 Windows Hello / 指纹”。";
+  }
+  if (!("PublicKeyCredential" in window) || !navigator.credentials) {
+    return "当前浏览器不支持 Passkey 快速解锁，请使用主密码。";
+  }
+  return null;
+}
+
 function paintPasskey(card: HTMLElement): void {
   if (!snapshot?.fastUnlock.enabled) {
     card.append(
@@ -82,6 +92,11 @@ function paintPasskey(card: HTMLElement): void {
     "unlock-note",
     "使用 Windows Hello 或设备指纹验证。验证结果只用于解开本机缓存。",
   );
+  const supportMessage = passkeySupportMessage();
+  if (supportMessage) {
+    card.append(element("p", "unlock-note is-error", supportMessage), closeAction());
+    return;
+  }
   const unlock = button("开始系统验证", "primary-action", async () => {
     unlock.disabled = true;
     unlock.textContent = "等待系统验证…";

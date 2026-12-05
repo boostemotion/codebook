@@ -1,5 +1,14 @@
-.popup-body {
+html,
+body.popup-body,
+.app-shell,
+.popup-shell {
   width: 380px;
+  min-width: 380px;
+  max-width: 380px;
+  overflow-x: hidden;
+}
+
+body.popup-body {
   min-height: 480px;
   overflow: hidden;
 }
@@ -17,14 +26,16 @@
 
 .popup-header {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: center;
-  gap: 10px;
-  padding: 14px 16px 12px;
+  gap: 3px 10px;
+  padding: 12px 14px 10px;
   border-bottom: 1px solid var(--raised);
 }
 
 .brand {
+  grid-row: span 2;
   width: 34px;
   height: 34px;
   display: grid;
@@ -33,6 +44,38 @@
   color: var(--text);
   background: var(--raised);
   border: 1px solid var(--border);
+}
+
+.brand-copy {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.brand-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 680;
+  letter-spacing: 0.01em;
+}
+
+.brand-copy span, .header-state {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.header-state {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand svg {
@@ -334,4 +377,20 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.result-section {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+}
+
+.result-label {
+  margin: 4px 8px 2px;
+  border-left: 0;
+  padding: 0;
+  color: var(--quiet);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
 }

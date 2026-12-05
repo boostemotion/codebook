@@ -63,16 +63,19 @@ describe("popup search", () => {
       }
       if (request.type === "listCredentials") {
         const query = (request.query ?? "").toLocaleLowerCase();
+        const local = candidates.filter((candidate) =>
+          (query.length === 0 && candidate.exactOrigin) ||
+          (query.length > 0 &&
+            [candidate.title, candidate.username, candidate.url].some((value) =>
+              value.toLocaleLowerCase().includes(query),
+            )),
+        );
         await new Promise((resolve) => {
           setTimeout(resolve, query.length === 1 ? 80 : 5);
         });
         return {
           ok: true,
-          data: candidates.filter((candidate) =>
-            [candidate.title, candidate.username, candidate.url].some((value) =>
-              value.toLocaleLowerCase().includes(query),
-            ),
-          ),
+          data: local,
         };
       }
       return { ok: true, data: null };
@@ -92,6 +95,16 @@ describe("popup search", () => {
         },
       },
     });
+  });
+
+  it('does not mix other sites into an unfiltered current-site list', async () => {
+    await import('../src/popup/popup.js');
+    await vi.waitFor(() => {
+      expect(document.querySelector('.search-field input')).not.toBeNull();
+    });
+
+    expect(document.querySelectorAll('.credential-row')).toHaveLength(3);
+    expect(document.querySelector('.result-label')).toBeNull();
   });
 
   it("keeps search focus and ignores stale results while typing", async () => {
@@ -115,6 +128,7 @@ describe("popup search", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 120));
 
+    expect(document.querySelector('.result-label')).toBeNull();
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe("github");
     expect(input.selectionStart).toBe(6);

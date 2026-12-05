@@ -5,6 +5,7 @@ import {
   normalizeServerUrl,
   serverOriginPattern,
   topLevelOrigin,
+  usesExtensionWebAuthnOrigin,
 } from "../src/shared/url.js";
 
 describe("server URL validation", () => {
@@ -45,6 +46,28 @@ describe("origin matching", () => {
       .toBe(false);
   });
 
+  it("accepts common stored URL forms without losing site isolation", () => {
+    const origin = "https://github.com";
+    expect(
+      itemMatchesOrigin("github.com/login", origin),
+    ).toBe(true);
+    expect(
+      itemMatchesOrigin("www.github.com/login", origin),
+    ).toBe(true);
+    expect(
+      itemMatchesOrigin("http://github.com/login", origin),
+    ).toBe(true);
+    expect(
+      itemMatchesOrigin("https://github.com:443/login", origin),
+    ).toBe(true);
+    expect(
+      itemMatchesOrigin("https://gist.github.com/login", origin),
+    ).toBe(false);
+    expect(
+      itemMatchesOrigin("https://github.com:8443/login", origin),
+    ).toBe(false);
+  });
+
   it("keeps separately hosted control panels isolated", () => {
     const xuiOrigin = "https://xui.example.net:8443";
     const secondPanelOrigin = "https://sgxui.example.net";
@@ -81,5 +104,13 @@ describe("origin matching", () => {
     expect(isFillableOrigin("http://127.0.0.1:8787")).toBe(true);
     expect(isFillableOrigin("http://example.com")).toBe(false);
     expect(isFillableOrigin(topLevelOrigin("about:blank") ?? "")).toBe(false);
+  });
+});
+describe("extension WebAuthn origin", () => {
+  it("only accepts the extension origin for Passkeys created inside the extension", () => {
+    const extensionUrl = "chrome-extension://cpoaeblcgepednbhlnelbeaajgkpoecm/popup.html";
+    expect(usesExtensionWebAuthnOrigin("cpoaeblcgepednbhlnelbeaajgkpoecm", extensionUrl)).toBe(true);
+    expect(usesExtensionWebAuthnOrigin("sync.midnight.de5.net", extensionUrl)).toBe(false);
+    expect(usesExtensionWebAuthnOrigin(undefined, extensionUrl)).toBe(false);
   });
 });

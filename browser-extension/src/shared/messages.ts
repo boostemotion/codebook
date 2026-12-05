@@ -13,7 +13,7 @@ export type RuntimeRequest =
   | { type: "unlockFastKey"; prfOutput: string; credentialId: string }
   | { type: "lock" }
   | { type: "listCredentials"; origin: string; query?: string }
-  | { type: "requestFill"; itemId: string }
+  | { type: "requestFill"; itemId: string; allowMismatchedOrigin?: boolean }
   | { type: "ensureContentScript" }
   | { type: "getFastUnlockSetup" }
   | {

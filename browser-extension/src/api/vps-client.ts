@@ -191,12 +191,21 @@ export class VpsClient {
       }
       throw new CipherbookError(
         "network_error",
-        "无法连接 VPS，请检查地址、HTTPS 证书和网络。",
+        `无法连接 VPS：${this.baseUrl.href}。${networkErrorHint(error)}`,
       );
     } finally {
       clearTimeout(timeout);
     }
   }
+}
+
+function networkErrorHint(error: unknown): string {
+  if (error instanceof TypeError) {
+    return "浏览器网络请求被拒绝，可能是主机权限、证书、代理或网络策略导致。";
+  }
+  return error instanceof Error && error.message
+    ? `底层错误：${error.message}`
+    : "浏览器未返回底层错误。";
 }
 
 async function readJson(response: Response): Promise<Record<string, unknown>> {

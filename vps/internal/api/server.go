@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -69,7 +70,51 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/vault/head", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleHead))
 	mux.HandleFunc("GET /v1/vault/revisions/{revision}", s.requireCapability(store.DeviceCapabilityVaultRead, s.handleDownloadRevision))
 	mux.HandleFunc("PUT /v1/vault/revisions/{revision}", s.requireCapability(store.DeviceCapabilityDesktopFull, s.handleUploadRevision))
-	return s.recoverPanic(s.logRequests(s.securityHeaders(mux)))
+	return s.recoverPanic(s.logRequests(s.securityHeaders(s.corsHeaders(mux))))
+}
+
+func (s *Server) corsHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		w.Header().Add("Vary", "Origin")
+		w.Header().Add("Vary", "Access-Control-Request-Method")
+		w.Header().Add("Vary", "Access-Control-Request-Headers")
+		if !isExtensionCORSOrigin(origin) {
+			if r.Method == http.MethodOptions {
+				writeError(w, http.StatusForbidden, "cors_origin_denied", "this CORS origin is not allowed")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Cipherbook-Base-Revision, X-Cipherbook-Parent-Hash, X-Cipherbook-Content-SHA256")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Cipherbook-Revision, X-Cipherbook-Blob-Hash, X-Cipherbook-Parent-Hash")
+		w.Header().Set("Access-Control-Max-Age", "600")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isExtensionCORSOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "chrome-extension" || parsed.Host == "" {
+		return false
+	}
+	return parsed.User == nil &&
+		(parsed.Path == "" || parsed.Path == "/") &&
+		parsed.RawQuery == "" &&
+		parsed.Fragment == ""
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
