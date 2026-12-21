@@ -70,18 +70,21 @@ keychain-access-group，因此 SideStore 重签名无需额外 entitlement。
 2. `flutter build ios --release --no-codesign` 生成未签名 `.app`；
 3. 打包为 `Cipherbook-<version>-ios-unsigned.ipa` 并作为 artifact 上传（保留 7 天）。
 
-工作流不使用任何证书、provisioning profile 或 secret。该工作流尚未实际运行验证。
+工作流不使用任何证书、provisioning profile 或 secret；当前构建已在 macOS runner 上通过，
+未签名 IPA 会随 workflow artifact 归档。
 
 ## SideStore 安装（免费 Apple ID）
 
-1. 在 GitHub Actions 中手动运行（或等待 `main` 推送触发）上工作流，下载
-   `cipherbook-ios-unsigned` artifact，解压得到 `.ipa`。
+1. 也可以直接在 GitHub Release 下载已构建的
+   `Cipherbook-1.6.13-ios-unsigned.ipa`（Phase 1 预发布）；或从 GitHub Actions
+   的 `cipherbook-ios-unsigned` artifact 下载并解压 `.ipa`。
 2. 把 `.ipa` 传到 iPhone，在 SideStore 中选择该文件进行安装；SideStore 会用
    你的免费 Apple ID 现场签名（无需付费开发者账号、无需 App Store）。
 3. **免费签名 7 天过期**：到期后 app 无法打开，必须在 SideStore 中刷新/重装
    签名（SideStore 可在后台自动刷新，但前提是满足其刷新条件）。
-4. 首次启动时按系统提示允许本地网络（局域网同步时）和面容/触控识别
-   （快速解锁时）。
+4. 首次启动如果手机没有本地密码库，点“从已有 VPS 同步”，输入 VPS 地址、配对码
+   和已有密码库主密码；应用会在本机建立密钥容器并立即配对合并远程密码库。随后按
+   系统提示允许本地网络（局域网同步时）和面容/触控识别（快速解锁时）。
 5. 也可在 Mac 上本地构建：装好 Xcode + Flutter 后在仓库根目录执行
    `flutter build ios --release --no-codesign`，把
    `build/ios/iphoneos/Runner.app` 打成 `Payload/*.app` 的 zip 即为未签名 IPA，
