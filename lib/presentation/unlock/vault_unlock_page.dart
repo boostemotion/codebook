@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -6,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../../services/device_identity_service.dart';
 import '../../services/vault_storage_types.dart';
+import '../../state/vault_controller.dart';
 import '../bridge/vault_controller_provider.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
@@ -120,17 +123,17 @@ class _VaultUnlockPageState extends ConsumerState<VaultUnlockPage> {
     }
   }
 
-  String _messageOf(Object? error) {
-    if (error is StateError) {
-      return error.message;
-    }
-    final message = error?.toString();
-    if (message == null || message.isEmpty) {
-      return '操作失败，请重试。';
-    }
-    return message
-        .replaceFirst(RegExp(r'^Bad state: '), '')
-        .replaceFirst(RegExp(r'^Exception: '), '');
+  String _messageOf(Object? error) => _errorMessageOf(error);
+
+  Future<void> _showJoinVpsDialog() async {
+    final controller = ref.read(vaultControllerProvider);
+    await showFloatingDialog<void>(
+      context: context,
+      child: _JoinExistingVpsDialog(
+        controller: controller,
+        deviceIdentityService: const MethodChannelDeviceIdentityService(),
+      ),
+    );
   }
 
   @override
@@ -304,6 +307,19 @@ class _VaultUnlockPageState extends ConsumerState<VaultUnlockPage> {
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ],
+                ),
+              ),
+            ],
+            if (controller.canCreateVault) ...[
+              const SizedBox(height: CipherbookVisualTokens.space12),
+              SizedBox(
+                height: CipherbookVisualTokens.mobileControlHeight,
+                child: OutlinedButton(
+                  key: const ValueKey('prism-unlock-join-vps'),
+                  onPressed: _submitting
+                      ? null
+                      : () => unawaited(_showJoinVpsDialog()),
+                  child: const Text('从已有 VPS 同步'),
                 ),
               ),
             ],
@@ -539,6 +555,285 @@ class _StorageErrorPanel extends StatelessWidget {
                 style: AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: colorScheme.onErrorContainer),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _errorMessageOf(Object? error) {
+  if (error is StateError) {
+    return error.message;
+  }
+  final message = error?.toString();
+  if (message == null || message.isEmpty) {
+    return '操作失败，请重试。';
+  }
+  return message
+      .replaceFirst(RegExp(r'^Bad state: '), '')
+      .replaceFirst(RegExp(r'^Exception: '), '');
+}
+
+/// First-launch path for a device without a local vault: create a local
+/// vault with the existing VPS account's master password (so its KEK can
+/// wrap the VPS device token), then pair, which merges the remote vault
+/// before the user lands in the app. If pairing fails after creation, the
+/// local vault is kept and the dialog offers a retry instead of pretending
+/// the sync succeeded.
+class _JoinExistingVpsDialog extends StatefulWidget {
+  const _JoinExistingVpsDialog({
+    required this.controller,
+    required this.deviceIdentityService,
+  });
+
+  final VaultController controller;
+  final DeviceIdentityService deviceIdentityService;
+
+  @override
+  State<_JoinExistingVpsDialog> createState() => _JoinExistingVpsDialogState();
+}
+
+class _JoinExistingVpsDialogState extends State<_JoinExistingVpsDialog> {
+  late final TextEditingController _serverController;
+  late final TextEditingController _pairingController;
+  late final TextEditingController _passwordController;
+  String? _deviceName;
+  bool _loadingDeviceName = true;
+  bool _submitting = false;
+  bool _localVaultCreated = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _serverController = TextEditingController(text: 'https://');
+    _pairingController = TextEditingController();
+    _passwordController = TextEditingController();
+    unawaited(_loadDeviceName());
+  }
+
+  @override
+  void dispose() {
+    _serverController.dispose();
+    _pairingController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDeviceName() async {
+    var deviceName = fallbackDeviceName();
+    try {
+      final resolved = await widget.deviceIdentityService.getDeviceName();
+      deviceName = normalizeDeviceName(resolved) ?? deviceName;
+    } catch (_) {
+      // The fallback keeps pairing usable if a platform channel is unavailable.
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _deviceName = deviceName;
+      _loadingDeviceName = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) {
+      return;
+    }
+    final serverUri = Uri.tryParse(_serverController.text.trim());
+    final deviceName = _deviceName;
+    final password = _passwordController.text;
+    if (serverUri == null || !serverUri.hasScheme || serverUri.host.isEmpty) {
+      _setError('请输入完整的服务器地址。');
+      return;
+    }
+    if (deviceName == null || deviceName.isEmpty) {
+      _setError('正在读取本机名称，请稍后再试。');
+      return;
+    }
+    if (_pairingController.text.trim().isEmpty) {
+      _setError('请输入配对码。');
+      return;
+    }
+    if (password.trim().isEmpty) {
+      _setError('请输入已有 VPS 密码库的主密码。');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final controller = widget.controller;
+    if (controller.canCreateVault) {
+      final created = await controller.createVault(password);
+      if (!mounted) {
+        return;
+      }
+      if (!created.succeeded) {
+        setState(() {
+          _submitting = false;
+          _error = '创建本地密码库失败：${_errorMessageOf(created.error)}';
+        });
+        return;
+      }
+      _localVaultCreated = true;
+    }
+    final paired = await controller.pairRemoteSync(
+      baseUri: serverUri,
+      pairingCode: _pairingController.text,
+      password: password,
+      deviceName: deviceName,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (paired.succeeded) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _submitting = false;
+      _error = _localVaultCreated
+          ? '本地密码库已创建并保留，但 VPS 配对失败：'
+                '${_errorMessageOf(paired.error)}。请检查服务器地址和'
+                '配对码后重试，或关闭此窗口，稍后在「设备同步」中重新配对。'
+          : _errorMessageOf(paired.error);
+    });
+  }
+
+  void _setError(String message) {
+    setState(() {
+      _error = message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const ValueKey('prism-unlock-join-vps-dialog'),
+      title: '从已有 VPS 同步',
+      hasFields: true,
+      destructive: false,
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('prism-unlock-join-vps-submit'),
+          onPressed: _submitting || _loadingDeviceName
+              ? null
+              : () => unawaited(_submit()),
+          child: Text(_submitting ? '处理中…' : '创建并同步'),
+        ),
+      ],
+      child: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              key: const ValueKey('prism-unlock-join-vps-device'),
+              padding: const EdgeInsets.symmetric(
+                horizontal: CipherbookVisualTokens.space12,
+                vertical: CipherbookVisualTokens.space8,
+              ),
+              decoration: BoxDecoration(
+                color: CipherbookVisualTokens.surfaceMuted,
+                borderRadius: CipherbookVisualTokens.controlRadius,
+                border: Border.fromBorderSide(
+                  CipherbookVisualTokens.borderSide,
+                ),
+              ),
+              child: Row(
+                children: [
+                  const GlyphIcon(VaultGlyphs.dashboard, size: 16),
+                  const SizedBox(width: CipherbookVisualTokens.space8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '本机设备',
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                        Text(
+                          _loadingDeviceName
+                              ? '正在读取…'
+                              : (_deviceName ?? '暂不可用'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: CipherbookVisualTokens.space8),
+            Text(
+              '先在已配置设备生成配对码，并输入已有密码库的主密码。'
+              '本机将以此密码创建本地密码库，然后配对并合并远程数据。',
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: CipherbookVisualTokens.space8),
+            TextField(
+              key: const ValueKey('prism-unlock-join-vps-server'),
+              controller: _serverController,
+              enabled: !_submitting,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              decoration: const InputDecoration(hintText: '服务器地址'),
+            ),
+            const SizedBox(height: CipherbookVisualTokens.space8),
+            TextField(
+              key: const ValueKey('prism-unlock-join-vps-pairing-code'),
+              controller: _pairingController,
+              enabled: !_submitting,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              decoration: const InputDecoration(hintText: '配对码'),
+            ),
+            const SizedBox(height: CipherbookVisualTokens.space8),
+            TextField(
+              key: const ValueKey('prism-unlock-join-vps-password'),
+              controller: _passwordController,
+              enabled: !_submitting,
+              obscureText: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (!_submitting) {
+                  unawaited(_submit());
+                }
+              },
+              decoration: const InputDecoration(hintText: '已有密码库主密码'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: CipherbookVisualTokens.space8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _error!,
+                  key: const ValueKey('prism-unlock-join-vps-error'),
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(color: CipherbookVisualTokens.danger),
+                ),
               ),
             ],
           ],
