@@ -138,8 +138,8 @@ GitHub Actions 工作流 `.github/workflows/build-ios-sidestore.yml` 会在 macO
 到期后必须在 SideStore 中刷新签名才能继续打开应用。
 
 Phase 1 已知限制：导出流程依赖的 `getSaveLocation` 在 iOS 上不可用（系统分享
-面板导出待后续实现），默认图标仍是模板图标，Keychain/快速解锁与局域网同步
-均待真机验证。
+面板导出待后续实现），Keychain/快速解锁与局域网同步均待真机验证；
+App 图标已替换为规范 Cipherbook 图标（见 [`ios.md`](ios.md)）。
 
 ## 浏览器扩展
 
@@ -179,10 +179,11 @@ flutter run -d windows --dart-define=CIPHERBOOK_SEED_DEBUG_VAULT=true
 该逻辑只会在 `kDebugMode` 且本地不存在密码库时执行。不要在 Release 构建中依赖它，
 也不要把真实凭据放进调试种子。
 
-应用图标可通过以下脚本从代码重新生成：
+应用图标可通过以下脚本从代码重新生成（Windows/Android 与 iOS 全幅版几何同源）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tool\create_windows_icon.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tool\create_ios_icons.ps1
 ```
 
 ## 代码约定

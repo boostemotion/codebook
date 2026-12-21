@@ -21,15 +21,25 @@ abstract final class VaultGlyphs {
     GlyphBox(13.5, 12.5, 20.5, 20.5, 2),
   ]);
 
+  // Padlock: an arched shackle settling into a squarer body, with a
+  // keyhole detail. Proportions stay inside the other glyphs' optical
+  // box so it reads as a lock (not a toolbox) down to nav-bar sizes.
   static const vault = Glyph([
-    GlyphBox(3.5, 9.5, 20.5, 21, 3),
+    GlyphArc(12, 9.6, 4.4, math.pi, math.pi, role: GlyphRole.line),
     GlyphPolyline([
-      GlyphVertex(7, 9.5),
-      GlyphVertex(7, 6.8, 3.8),
-      GlyphVertex(17, 6.8, 3.8),
-      GlyphVertex(17, 9.5),
+      GlyphVertex(7.6, 9.6),
+      GlyphVertex(7.6, 11.2),
     ], role: GlyphRole.line),
-    GlyphCircle(12, 15.3, 1.4, role: GlyphRole.detail, solid: true),
+    GlyphPolyline([
+      GlyphVertex(16.4, 9.6),
+      GlyphVertex(16.4, 11.2),
+    ], role: GlyphRole.line),
+    GlyphBox(5, 10.4, 19, 20.6, 2.4),
+    GlyphCircle(12, 14.3, 1.5, role: GlyphRole.detail, solid: true),
+    GlyphPolyline([
+      GlyphVertex(12, 15.2),
+      GlyphVertex(12, 17.4),
+    ], role: GlyphRole.detail),
   ]);
 
   static const categories = Glyph([

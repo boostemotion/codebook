@@ -14,12 +14,14 @@ Windows，无法编译或安装 iOS 应用）。在完成本文“验收条件�
 
 ### 宿主工程
 
-- `ios/Runner`、Xcode workspace/project、scheme、启动屏和默认图标由当前 Flutter
+- `ios/Runner`、Xcode workspace/project、scheme 与启动屏由当前 Flutter
   模板生成（`flutter create --platforms=ios`），Bundle ID 沿用 Android 的
   `com.example.cipherbook`。
 - 版本号由 `pubspec.yaml` 通过 `$(FLUTTER_BUILD_NAME)` / `$(FLUTTER_BUILD_NUMBER)`
   注入，与 Android/Windows 一致。
-- 默认图标仍是 Flutter 模板图标，正式分发前应替换为 Cipherbook 图标。
+- App 图标是 Cipherbook 规范图标的 iOS 全幅裁切版（蓝色 `#2563EB` 底、白锁、
+  蓝钥匙孔，与 Android/Windows 同源，1024 图标不透明、无预圆角）；
+  `Contents.json` 中每个尺寸都由 `tool/create_ios_icons.ps1` 从同一几何生成。
 
 ### 原生桥接（`ios/Runner/AppDelegate.swift`）
 
@@ -137,7 +139,7 @@ SideStore 重签名时也会处理应用标识。
   和窄屏只在 iOS 模拟器/真机上验证后才算数；不要假设桌面交互在 iPhone 上成立。
 - **隐私遮罩**：iOS 没有 Android `FLAG_SECURE` 的等价公开开关，后台/任务切换器
   遮罩仍需单独实现与验证。
-- **图标**：仍为模板默认图标，分发前替换。
+- **图标**：已替换为规范 Cipherbook 图标（见上），实际显示效果待真机/SideStore 安装后目视验证。
 - 仓库里不要提交 `build/`、`dist/`、证书、provisioning profile 或签名密钥。
 
 ## 验收条件（全部完成后才可称为“支持 iOS”）

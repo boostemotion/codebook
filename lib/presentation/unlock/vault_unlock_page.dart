@@ -475,11 +475,18 @@ class _UnlockBrandPanel extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 36,
-              height: 2,
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
+                color: CipherbookVisualTokens.accentSoft,
+                border: Border.all(color: CipherbookVisualTokens.border),
+                borderRadius: CipherbookVisualTokens.controlRadius,
+              ),
+              child: GlyphIcon(
+                VaultGlyphs.vault,
+                size: 30,
                 color: colorScheme.primary,
-                borderRadius: BorderRadius.circular(1),
               ),
             ),
             const SizedBox(height: CipherbookVisualTokens.space20),
