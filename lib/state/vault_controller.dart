@@ -140,6 +140,12 @@ class VaultController extends ChangeNotifier {
       _quickUnlockSupported &&
       _quickUnlockEnabled &&
       (_masterPasswordVerifiedThisLaunch || _allowQuickUnlockOnFirstLaunch);
+
+  bool get masterPasswordVerifiedThisLaunch =>
+      _masterPasswordVerifiedThisLaunch;
+
+  bool get _quickUnlockIsIos => defaultTargetPlatform == TargetPlatform.iOS;
+
   String? get message => _message;
   VaultData get vaultData => _vaultData;
   AutoLockPreset? get autoLockPreset => _autoLockPreset;
@@ -334,11 +340,15 @@ class VaultController extends ChangeNotifier {
           !_allowQuickUnlockOnFirstLaunch) {
         throw StateError(
           '本次启动尚未验证主密码。请先输入一次主密码，'
-          '或在设置中开启“冷启动直接快速解锁”。',
+          '或在工具页开启“冷启动直接快速解锁”。',
         );
       }
       if (!_quickUnlockSupported || !_quickUnlockEnabled) {
-        throw StateError('当前设备未开启快速解锁。');
+        throw StateError(
+          _quickUnlockIsIos
+              ? '面容识别快速解锁尚未开启或当前设备不支持，请使用主密码解锁后在工具页开启。'
+              : '当前设备未开启快速解锁。',
+        );
       }
       if (_storageState != VaultStorageState.available) {
         throw StateError('密码库需要恢复或修复后才能解锁。');
@@ -351,7 +361,11 @@ class VaultController extends ChangeNotifier {
         _deviceKeyStore.readWrappedDek,
       );
       if (protectedKek == null) {
-        throw StateError('快速解锁密钥不可用。');
+        throw StateError(
+          _quickUnlockIsIos
+              ? '面容识别快速解锁密钥不可用（可能认证被取消或面容录入已变更），请使用主密码解锁。'
+              : '快速解锁密钥不可用。',
+        );
       }
       final session = await _cryptoService.openVaultWithKek(
         document: document,
@@ -1654,7 +1668,11 @@ class VaultController extends ChangeNotifier {
     return _runMutation(() async {
       _ensureUnlocked();
       if (!_quickUnlockSupported) {
-        throw StateError('当前设备不支持快速解锁。');
+        throw StateError(
+          _quickUnlockIsIos
+              ? '当前设备不支持面容识别快速解锁（可能未在系统设置中录入面容），无法开启。主密码解锁不受影响。'
+              : '当前设备不支持快速解锁。',
+        );
       }
       await _syncQuickUnlockCache(forceEnable: true);
       _message = '已在当前设备开启快速解锁。';
@@ -1679,7 +1697,7 @@ class VaultController extends ChangeNotifier {
     return _runMutation(() async {
       _ensureUnlocked();
       if (!_quickUnlockSupported || !_quickUnlockEnabled) {
-        throw StateError('请先开启快速解锁。');
+        throw StateError(_quickUnlockIsIos ? '请先开启面容识别快速解锁。' : '请先开启快速解锁。');
       }
       await _quickUnlockPreferenceStore.setAllowQuickUnlockOnFirstLaunch(value);
       _allowQuickUnlockOnFirstLaunch = value;

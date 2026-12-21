@@ -160,7 +160,8 @@ private final class CipherbookChannelHandlers {
       result(
         FlutterError(
           code: "store_failed",
-          message: "Failed to create biometric access control.",
+          message:
+            "Failed to create biometric access control. The device may have no passcode or enrolled biometrics.",
           details: nil
         )
       )
@@ -174,11 +175,14 @@ private final class CipherbookChannelHandlers {
     if status == errSecSuccess {
       result(nil)
     } else {
+      // Surface the Keychain status for diagnosis (e.g. under re-signed /
+      // LiveContainer installs) without exposing any stored bytes.
+      NSLog("Cipherbook quick unlock store failed: Keychain status %d", status)
       result(
         FlutterError(
           code: "store_failed",
           message: "Failed to store quick unlock key in Keychain.",
-          details: nil
+          details: status
         )
       )
     }
@@ -202,7 +206,13 @@ private final class CipherbookChannelHandlers {
     context.evaluatePolicy(
       .deviceOwnerAuthenticationWithBiometrics,
       localizedReason: Self.quickUnlockReason
-    ) { [weak self] success, _ in
+    ) { [weak self] success, error in
+      if !success, let nsError = error as? NSError {
+        NSLog(
+          "Cipherbook quick unlock authentication failed: error %d",
+          nsError.code
+        )
+      }
       DispatchQueue.main.async {
         guard let self, self.pendingReadResult != nil, self.readGeneration == generation else {
           return
@@ -222,6 +232,7 @@ private final class CipherbookChannelHandlers {
         if status == errSecSuccess {
           pending?(item as? Data)
         } else {
+          NSLog("Cipherbook quick unlock read failed: Keychain status %d", status)
           pending?(nil)
         }
       }

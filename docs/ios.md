@@ -62,6 +62,29 @@ keychain-access-group，因此 SideStore 重签名无需额外 entitlement。
   （`MediaQuery.disableAnimations`）或设置 `reduceMotion` 时自动关闭玻璃效果。
   iOS 的“减弱透明度”目前没有 Flutter 层可用的开关，未做特殊处理。
 
+### Face ID 快速解锁与 LiveContainer
+
+快速解锁的可达路径（仅 iOS 显示面容识别入口，Android/Windows 保持原标签与行为）：
+
+1. **第一次解锁必须用主密码**：新建密码库、冷启动首次进入、以及关闭
+   “冷启动直接快速解锁”时，都先输主密码；Face ID 不会在本地密码库/密钥存在前尝试。
+2. 首次主密码解锁（包括经 VPS 配对加入）成功后、以及日后在“工具”页的
+   「面容识别快速解锁」卡片中，都可以开启。工具页对话框还可关闭快速解锁、
+   开关“冷启动直接快速解锁”（开启后冷启动可直接用面容识别，无需先输主密码）。
+3. 锁定后/冷启动（已开启且满足上述配置时）解锁页会显示「使用面容识别快速解锁」。
+4. 设备没有录入面容或系统不支持时，工具页会给出说明，开启入口不可用，
+   主密码解锁照常工作。
+
+密钥安全性不变：Keychain 条目仍为 `biometryCurrentSet` + 仅设备解锁时可用，
+没有静默的设备密码回退；失败只返回可操作的中文提示，不记录被包裹的密钥字节。
+
+**LiveContainer 未验证**：本仓库没有在 LiveContainer 中运行或验证 Face ID 的记录，
+以下都需要在真实设备上确认：LocalAuthentication 弹窗在容器内是否正常出现、
+Keychain 在重签名/容器迁移后是否保留（默认 keychain group 下，旧缓存可能读不到，
+表现为“尚未开启”，在工具页重新开启即可恢复，不要假设缓存必然保留）、
+以及重签名后 7 天签名刷新是否使缓存失效。免费签名仍为 **7 天过期**，
+须在 SideStore 中刷新；刷新/重装后如快速解锁变为未开启，按上面第 1–2 步重新开启。
+
 ### CI：未签名 IPA（GitHub Actions）
 
 `.github/workflows/build-ios-sidestore.yml`（手动触发或 `main` 分支相关路径变更时）：

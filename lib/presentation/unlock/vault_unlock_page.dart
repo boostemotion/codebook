@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../services/device_identity_service.dart';
 import '../../services/vault_storage_types.dart';
 import '../../state/vault_controller.dart';
 import '../bridge/vault_controller_provider.dart';
+import '../shared/quick_unlock_dialog.dart';
 import '../theme/cipherbook_glyphs.dart';
 import '../theme/cipherbook_visual_tokens.dart';
 
@@ -38,6 +40,15 @@ class _VaultUnlockPageState extends ConsumerState<VaultUnlockPage> {
       return;
     }
     final controller = ref.read(vaultControllerProvider);
+    // Capture the navigator before awaiting: a successful unlock swaps this
+    // page for the shell, but the navigator (and any dialog it presents)
+    // stays alive above it.
+    final navigator = Navigator.of(context);
+    // Bootstrap marks absent-vault sessions as verified, so first creation
+    // counts as a first unlock for prompting purposes too.
+    final shouldPromptAfterSuccess =
+        controller.canCreateVault ||
+        !controller.masterPasswordVerifiedThisLaunch;
     final password = _passwordController.text;
     if (password.trim().isEmpty) {
       setState(() {
@@ -55,10 +66,16 @@ class _VaultUnlockPageState extends ConsumerState<VaultUnlockPage> {
           ? await controller.createVault(password)
           : await controller.unlock(password);
       if (!mounted) {
+        if (result.succeeded && shouldPromptAfterSuccess) {
+          await _showFaceIdPromptIfNeeded(navigator, controller);
+        }
         return;
       }
       if (result.succeeded) {
         _passwordController.clear();
+        if (shouldPromptAfterSuccess) {
+          await _showFaceIdPromptIfNeeded(navigator, controller);
+        }
       } else {
         setState(() {
           _error = _messageOf(result.error);
@@ -293,7 +310,9 @@ class _VaultUnlockPageState extends ConsumerState<VaultUnlockPage> {
                     const SizedBox(width: CipherbookVisualTokens.space8),
                     Expanded(
                       child: Text(
-                        '使用系统认证快速解锁',
+                        defaultTargetPlatform == TargetPlatform.iOS
+                            ? '使用面容识别快速解锁'
+                            : '使用系统认证快速解锁',
                         style: AppTextStyle.subheadline.of(
                           context,
                           emphasized: true,
@@ -564,6 +583,31 @@ class _StorageErrorPanel extends StatelessWidget {
   }
 }
 
+/// Offers the iOS Face ID quick-unlock opt-in exactly once per launch:
+/// after the first successful master-password unlock (including first
+/// vault creation / VPS join, which set `masterPasswordVerifiedThisLaunch`).
+/// Never shown before a local vault exists, when unsupported, or when
+/// already enabled; dismissing it never blocks entering the app.
+Future<void> _showFaceIdPromptIfNeeded(
+  NavigatorState navigator,
+  VaultController controller,
+) async {
+  if (defaultTargetPlatform != TargetPlatform.iOS) {
+    return;
+  }
+  if (!controller.quickUnlockSupported || controller.quickUnlockEnabled) {
+    return;
+  }
+  // The overlay sits inside the navigator, so its context stays valid even
+  // after the unlock page that captured the navigator has been replaced.
+  final dialogContext = navigator.overlay?.context ?? navigator.context;
+  await showQuickUnlockSettingsDialog(
+    dialogContext,
+    controller,
+    firstUnlockPrompt: true,
+  );
+}
+
 String _errorMessageOf(Object? error) {
   if (error is StateError) {
     return error.message;
@@ -692,6 +736,10 @@ class _JoinExistingVpsDialogState extends State<_JoinExistingVpsDialog> {
       return;
     }
     if (paired.succeeded) {
+      await _showFaceIdPromptIfNeeded(Navigator.of(context), controller);
+      if (!mounted) {
+        return;
+      }
       Navigator.of(context).pop();
       return;
     }

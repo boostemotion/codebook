@@ -12,6 +12,7 @@ import '../../state/vault_controller.dart';
 import '../../services/browser_extension_install_service.dart';
 import '../bridge/vault_controller_provider.dart';
 import '../shared/cipherbook_page_scaffold.dart';
+import '../shared/quick_unlock_dialog.dart';
 import '../shell/cipherbook_navigation.dart';
 import '../theme/cipherbook_visual_tokens.dart';
 import 'app_version_card.dart';
@@ -43,12 +44,27 @@ class CipherbookToolsPage extends ConsumerWidget {
                           const CipherbookAppVersionCard(),
                           const SizedBox(height: CipherbookVisualTokens.space4),
                           _ToolStatusCard(
-                            title: '快速解锁',
+                            key: const ValueKey('prism-tools-quick-unlock'),
+                            title: defaultTargetPlatform == TargetPlatform.iOS
+                                ? '面容识别快速解锁'
+                                : '快速解锁',
                             value: controller.quickUnlockSupported
                                 ? controller.quickUnlockEnabled
                                       ? '已开启'
                                       : '设备支持，尚未开启'
                                 : '当前设备不支持',
+                            // The enable/disable/cold-start settings dialog
+                            // is iOS-only for now; other platforms keep the
+                            // existing status-only card.
+                            onPressed:
+                                defaultTargetPlatform == TargetPlatform.iOS
+                                ? () => unawaited(
+                                    showQuickUnlockSettingsDialog(
+                                      context,
+                                      controller,
+                                    ),
+                                  )
+                                : null,
                           ),
                           const SizedBox(height: CipherbookVisualTokens.space4),
                           if (!kIsWeb &&
