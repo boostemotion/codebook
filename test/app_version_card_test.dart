@@ -3,6 +3,8 @@ import 'package:cipherbook/presentation/theme/cipherbook_visual_tokens.dart';
 import 'package:cipherbook/presentation/tools/app_version_card.dart';
 import 'package:cipherbook/services/app_release_service.dart';
 import 'package:cipherbook/services/app_version_service.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_shell/prism_shell.dart';
@@ -48,6 +50,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('prism-tools-check-update')));
     await tester.pumpAndSettle();
 
+    expect(_FakeReleaseProvider.requestedPlatform, defaultTargetPlatform);
     expect(find.text('v1.6.12 可用'), findsOneWidget);
     expect(find.text('查看更新'), findsOneWidget);
 
@@ -117,6 +120,13 @@ class _FakeReleaseProvider implements AppReleaseProvider {
 
   final AppReleaseInfo? release;
 
+  static TargetPlatform? requestedPlatform;
+
   @override
-  Future<AppReleaseInfo?> latestStableRelease() async => release;
+  Future<AppReleaseInfo?> latestStableRelease({
+    TargetPlatform? platform,
+  }) async {
+    requestedPlatform = platform;
+    return release;
+  }
 }

@@ -8,6 +8,8 @@ name: Build unsigned iOS (SideStore)
 on:
   workflow_dispatch:
   push:
+    tags:
+      - 'ios-v*'
     branches:
       - main
     paths:
@@ -50,6 +52,27 @@ jobs:
           # suite runs locally; iOS CI verifies the iOS-specific behavior here.
           flutter test --no-pub test/ios_phase1_test.dart
 
+      - name: Validate release tag against pubspec version
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          expected="$(sed -n 's/^version: //p' pubspec.yaml | head -n1)"
+          if [[ "$tag" =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+          elif [[ "$tag" =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)-.+ ]]; then
+            version="${BASH_REMATCH[1]}"
+          else
+            echo "Invalid iOS release tag: $tag (want ios-vX.Y.Z or ios-vX.Y.Z-<suffix>)" >&2
+            exit 1
+          fi
+          if [[ "$version" != "$expected" ]]; then
+            echo "Tag version $version does not match pubspec.yaml version $expected" >&2
+            exit 1
+          fi
+          echo "IOS_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Build unsigned iOS app
         run: flutter build ios --release --no-codesign --no-pub
 
@@ -73,3 +96,41 @@ jobs:
           path: Cipherbook-*-ios-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+
+  publish-ios-release:
+    # ios-vX.Y.Z (stable) and ios-vX.Y.Z-<suffix> (prerelease) tags publish
+    # the unsigned IPA to a GitHub Release. Never marked Latest: plain vX.Y.Z
+    # tags are the only all-platform stable releases (see docs/release.md).
+    if: startsWith(github.ref, 'refs/tags/ios-v')
+    needs: build-ios
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download unsigned IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cipherbook-ios-unsigned
+
+      - name: Publish unsigned IPA to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          prerelease_args=()
+          if [[ ! "$tag" =~ ^ios-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            prerelease_args+=(--prerelease)
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" Cipherbook-*-ios-unsigned.ipa --clobber
+          else
+            gh release create "$tag" Cipherbook-*-ios-unsigned.ipa \
+              --verify-tag \
+              --latest=false \
+              "${prerelease_args[@]}" \
+              --title "Cipherbook $tag (unsigned iOS)" \
+              --notes "Unsigned iOS IPA for SideStore/LiveContainer re-signing (free Apple ID, 7-day signing). Not a store-signed build; see docs/ios.md."
+          fi

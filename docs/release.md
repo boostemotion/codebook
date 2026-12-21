@@ -2,9 +2,11 @@
 
 ## 版本规则
 
-`pubspec.yaml` 的 `version: 主版本.次版本.补丁版本` 是当前 Android、Windows 和安装包的
-唯一公开版本来源；未来加入 iOS 后也必须继承同一版本。Android 的整数版本代码由语义版本自动计算，
-不显示在文件名、安装信息或用户界面中。
+`pubspec.yaml` 的 `version: 主版本.次版本.补丁版本` 是 Android、Windows、iOS
+共享的唯一应用语义版本来源，三个平台必须一致。Android 的整数版本代码由语义版本自动计算，
+不显示在文件名、安装信息或用户界面中。VPS（`vps-vX.Y.Z`）与浏览器扩展
+（`browser-extension/package.json`）是各自独立的版本线，不随应用版本变化；
+扩展构建时会把 `package.json` 的版本盖入产物 `manifest.json`，防止漂移。
 
 - 修复问题：递增补丁版本；
 - 新增兼容功能：递增次版本；
@@ -16,12 +18,29 @@
 
 ## 平台状态
 
-- Windows 和 Android 是当前支持平台；
+- Windows 和 Android 是当前支持平台；iOS 为 Phase 1（未签名 SideStore 构建，未在真机验证）；
 - Android Release 仍是 debug 签名，Windows 安装包仍未做正式代码签名；
-- iOS 没有官方产物，不能把未签名 IPA、AltStore 包或第三方签名包列入 GitHub Release；
+- iOS 的未签名 IPA 是 SideStore/LiveContainer 重签名材料，不是 App Store 产物，
+  以 `ios-v*` 标签单独发布到 GitHub Release（见 [`ios.md`](ios.md)），免费签名 7 天过期，须在 SideStore 刷新；
 - VPS 的 `vps-v*` Tag 已有 GitHub Actions 发布流程；Windows 与 Android 安装包仍由已验证的
   本地工具链构建。
-- 应用 Release 使用 `vX.Y.Z` 标签，VPS Release 使用 `vps-vX.Y.Z` 标签；应用内更新检查只会比较前者。
+
+## Release 标签与产物契约
+
+| 标签 | 含义 | 发布的产物 |
+| --- | --- | --- |
+| `vX.Y.Z` | 多平台正式版 | 必须同时附带 Android（`.apk`）、Windows（`.exe` 安装包）与 iOS（未签名 `.ipa`）产物；三者缺一不可 |
+| `android-vX.Y.Z` | 仅 Android | `.apk` |
+| `windows-vX.Y.Z` | 仅 Windows | `.exe` 安装包 |
+| `ios-vX.Y.Z` | 仅 iOS | 未签名 `.ipa`（SideStore 重签名） |
+| `ios-vX.Y.Z-phase1`、`vX.Y.Z-beta.N` 等带后缀标签 | 预览/阶段版 | 仅供测试，永不作为稳定更新推送 |
+| `vps-vX.Y.Z` | VPS 服务端（独立版本线） | Linux amd64/arm64、`SHA256SUMS`、更新脚本 |
+
+应用内更新检查（GitHub Releases JSON API）跳过草稿与 GitHub prerelease，
+只接受纯 `vX.Y.Z`（全平台）与当前平台自己的前缀标签，且对应 Release 必须
+带有当前平台的产物（Android `.apk` / Windows `.exe` / iOS `.ipa`）才视为可更新；
+高版本但缺少本平台产物的 Release 不会覆盖较低的符合条件版本。
+`vps-v*`、`ext-v*`、带后缀标签会被忽略。平台专用标签从不设为仓库 “Latest”。
 
 ## 发布前检查
 
@@ -29,7 +48,7 @@
 2. 确认 `pubspec.yaml` 的语义版本已更新。
 3. 确认没有提交密钥、真实密码库、Bitwarden 明文导出、`build/`、`dist/` 或 `release/`。
 4. 执行静态分析和完整测试。
-5. 构建 Android 与 Windows Release。
+5. 构建 Android 与 Windows Release（如发 `vX.Y.Z` 多平台版，还须含 iOS 未签名 IPA）。
 6. 生成安装包，记录大小和 SHA-256。
 7. 在至少一台 Android 设备和一台 Windows 机器上验证启动、解锁、保存和升级。
 8. 检查 Git 差异，再提交并推送。
@@ -153,7 +172,7 @@ VPS Release 不设置为仓库的 “Latest” 应用版本。部署机安装一
 - Android `applicationId` 是 `com.example.cipherbook`；
 - Android Release 使用 debug 签名；
 - Windows 安装包没有正式代码签名；
-- iOS 尚无宿主工程、官方构建和安装方式；
+- iOS 只有未签名 SideStore 构建（7 天免费签名），没有商店签名与正式分发渠道；宿主工程、CI 与真机验收状态见 [`ios.md`](ios.md)；
 - 根项目尚未声明统一的整体许可证，且内置 Prism 前端组件为 GPL-3.0；
 - 没有 Windows / Android 的公开自动构建与安装包发布流水线；
 - Flutter 已提示未来需要升级 Gradle、AGP 和 Kotlin 版本。

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -87,7 +88,9 @@ class _CipherbookAppVersionCardState extends State<CipherbookAppVersionCard> {
       _error = null;
     });
     try {
-      final release = await widget.releaseProvider.latestStableRelease();
+      final release = await widget.releaseProvider.latestStableRelease(
+        platform: defaultTargetPlatform,
+      );
       if (!mounted) {
         return;
       }

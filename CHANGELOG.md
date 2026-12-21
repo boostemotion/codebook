@@ -1,5 +1,11 @@
 # 更新日志
 
+## 未发布
+
+- 应用更新检查改用 GitHub Releases JSON API：跳过草稿与预发布，只接受纯 `vX.Y.Z` 多平台版与当前平台的 `android-v`/`windows-v`/`ios-v` 标签，且对应 Release 必须带本平台产物（`.apk`/`.exe`/`.ipa`）才视为可更新；VPS（`vps-v*`）与浏览器扩展版本线保持独立。
+- iOS 工作流支持 `ios-v*` 标签发布未签名 IPA 到 GitHub Release（校验标签版本与 `pubspec.yaml` 一致、永不设为 Latest、带后缀标签为预发布）。
+- 浏览器扩展构建把 `package.json` 版本盖入产物 `manifest.json`，与包版本保持一致。
+
 ## 1.6.13 - 2026-11-29
 
 - 已配对设备列表会自动读取本机系统设备名并校准旧配对记录，无需删除设备或重新配对。

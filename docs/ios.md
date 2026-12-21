@@ -87,11 +87,18 @@ Keychain 在重签名/容器迁移后是否保留（默认 keychain group 下，
 
 ### CI：未签名 IPA（GitHub Actions）
 
-`.github/workflows/build-ios-sidestore.yml`（手动触发或 `main` 分支相关路径变更时）：
+`.github/workflows/build-ios-sidestore.yml`（手动触发、`main` 分支相关路径变更或
+`ios-v*` 标签推送时）：
 
 1. 在 macOS Runner 上 `flutter pub get`、静态分析和测试；
 2. `flutter build ios --release --no-codesign` 生成未签名 `.app`；
 3. 打包为 `Cipherbook-<version>-ios-unsigned.ipa` 并作为 artifact 上传（保留 7 天）。
+
+打 `ios-vX.Y.Z` 标签时，工作流先校验标签版本号必须与 `pubspec.yaml` 一致，
+随后把同一 IPA 发布到 GitHub Release（`--latest=false`，永不设为 Latest；
+带后缀如 `ios-vX.Y.Z-phase1` 的标签发布为 prerelease，应用内稳定更新检查不会推送它）。
+纯 `vX.Y.Z` 多平台标签才按契约同时包含 Android/Windows/iOS 产物，详见
+[`release.md`](release.md) 的标签与产物契约。
 
 工作流不使用任何证书、provisioning profile 或 secret；当前构建已在 macOS runner 上通过，
 未签名 IPA 会随 workflow artifact 归档。
@@ -99,8 +106,9 @@ Keychain 在重签名/容器迁移后是否保留（默认 keychain group 下，
 ## SideStore 安装（免费 Apple ID）
 
 1. 也可以直接在 GitHub Release 下载已构建的
-   `Cipherbook-1.6.13-ios-unsigned.ipa`（Phase 1 预发布）；或从 GitHub Actions
-   的 `cipherbook-ios-unsigned` artifact 下载并解压 `.ipa`。
+   `Cipherbook-<version>-ios-unsigned.ipa`（由 `ios-v<version>` 或
+   `ios-v<version>-phase1` 预发布标签发布，带后缀者为 prerelease）；
+   或从 GitHub Actions 的 `cipherbook-ios-unsigned` artifact 下载并解压 `.ipa`。
 2. 把 `.ipa` 传到 iPhone，在 SideStore 中选择该文件进行安装；SideStore 会用
    你的免费 Apple ID 现场签名（无需付费开发者账号、无需 App Store）。
 3. **免费签名 7 天过期**：到期后 app 无法打开，必须在 SideStore 中刷新/重装

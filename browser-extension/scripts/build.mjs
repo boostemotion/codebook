@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -61,3 +61,16 @@ await cp(path.join(root, "src/styles"), path.join(outdir, "styles"), {
 if (!existsSync(path.join(outdir, "manifest.json"))) {
   throw new Error("Build did not produce manifest.json");
 }
+
+// package.json is the single version source for the extension; stamp it
+// into the built manifest so the shipped version cannot drift from it.
+const packageJson = JSON.parse(
+  await readFile(path.join(root, "package.json"), "utf8"),
+);
+if (typeof packageJson.version !== "string" || !packageJson.version) {
+  throw new Error("package.json does not declare a version");
+}
+const manifestPath = path.join(outdir, "manifest.json");
+const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+manifest.version = packageJson.version;
+await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
