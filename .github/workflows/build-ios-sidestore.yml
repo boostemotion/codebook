@@ -1,0 +1,69 @@
+name: Build unsigned iOS (SideStore)
+
+# Phase 1 iOS support: build an unsigned IPA on a macOS runner for
+# SideStore/free-Apple-ID sideloading. No signing certificates, provisioning
+# profiles, or secrets are used; SideStore re-signs the app on the device.
+# This workflow has not been verified against a real iPhone yet.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ios/**'
+      - 'lib/**'
+      - 'packages/prism_shell/**'
+      - 'plugins/prism_ui/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/build-ios-sidestore.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze and test
+        run: |
+          flutter analyze --no-pub lib test
+          flutter test --no-pub
+
+      - name: Build unsigned iOS app
+        run: flutter build ios --release --no-codesign --no-pub
+
+      - name: Package unsigned IPA for SideStore
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="build/ios/iphoneos/Runner.app"
+          test -d "$app_path"
+          version="$(sed -n 's/^version: //p' pubspec.yaml | head -n1)"
+          rm -rf Payload "Cipherbook-${version}-ios-unsigned.ipa"
+          mkdir -p Payload
+          cp -R "$app_path" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload "Cipherbook-${version}-ios-unsigned.ipa"
+          ls -lh "Cipherbook-${version}-ios-unsigned.ipa"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cipherbook-ios-unsigned
+          path: Cipherbook-*-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

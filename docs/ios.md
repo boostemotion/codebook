@@ -1,133 +1,117 @@
-# iOS 支持状态
+# iOS 支持状态（Phase 1：SideStore 未签名构建）
 
 ## 当前结论
 
-截至 `1.6.13`，Cipherbook **不支持 iOS 或 iPadOS**：
+截至 `1.6.13`，仓库已经包含标准 Flutter iOS 宿主工程（`ios/`），目标是
+**免费 Apple ID + SideStore 侧载**，不需要 App Store 发布，也不需要付费
+Apple Developer Program 账号。
 
-- 仓库没有 `ios/` 宿主工程；
-- 没有 Xcode、Bundle ID、Provisioning Profile 或 App Store 配置；
-- 没有 Keychain + Face ID / Touch ID 快速解锁桥接；
-- 没有 iOS 本地网络权限、安全区布局和系统分享导出；
-- 没有可验证的 IPA、TestFlight 或 App Store 安装包。
+这仍是 Phase 1：代码和 CI 已就位，但**尚未在真实 iPhone 上验证**（开发主机为
+Windows，无法编译或安装 iOS 应用）。在完成本文“验收条件”之前，不要描述为
+“已支持 iOS”或可长期日常使用的安装包。
 
-Windows 可以继续开发和运行 Flutter 共享代码，但不能编译、签名或直接安装 iOS 应用。
-官方 iOS 构建仍需要 macOS、Xcode、Apple 签名环境和真实 iPhone 测试。
+## 已实现
 
-## 可复用部分
+### 宿主工程
 
-以下共享 Dart 代码以平台无关逻辑为主，可作为未来 iOS 实现的基础：
+- `ios/Runner`、Xcode workspace/project、scheme、启动屏和默认图标由当前 Flutter
+  模板生成（`flutter create --platforms=ios`），Bundle ID 沿用 Android 的
+  `com.example.cipherbook`。
+- 版本号由 `pubspec.yaml` 通过 `$(FLUTTER_BUILD_NAME)` / `$(FLUTTER_BUILD_NUMBER)`
+  注入，与 Android/Windows 一致。
+- 默认图标仍是 Flutter 模板图标，正式分发前应替换为 Cipherbook 图标。
 
-- 密码库模型、KDF、加密文档和文件恢复；
-- `VaultController` 的会话、锁定和异步 revision 校验；
-- TOTP、密码生成和剪贴板服务；
-- 局域网发现、认证和加密文档合并协议；
-- Windows 与 Android 共用的主要 Flutter 界面。
+### 原生桥接（`ios/Runner/AppDelegate.swift`）
 
-部分第三方依赖已提供 iOS 实现，例如 `path_provider` 和 `file_selector`。插件“能够编译”不代表
-现有业务流程在 iOS 上可用，必须按下面的平台差距逐项验证。
+与 Android/Windows 共用同一组 MethodChannel 契约：
 
-## 尚未实现
+- `dev.codex.cipherbook/device_identity` / `getName`：返回
+  `UIDevice.current.name`，为空时回退 `iPhone`（Dart 侧还有同样的回退）。
+- `dev.codex.cipherbook/device_key_store`：用 iOS Keychain 保存快速解锁缓存，
+  条目带 `biometryCurrentSet` 访问控制（且为“设备解锁时可用、仅本设备”）：
+  - 生物识别集合变化后旧缓存失效；
+  - 不提供设备密码回退，与 Android“只接受强生物识别”一致；
+  - `readWrappedDek` 先用 `LocalAuthentication` 做 Face ID / Touch ID 认证，
+    取消、失败或无缓存时返回 `null`，与 Android/Windows 行为一致；
+  - 缓存内容是与 Android/Windows 相同的“主密码派生的 KEK”（wrapped DEK），
+    不是主密码本身；
+  - 无生物识别/无原生实现时，Dart 侧回退为“不支持快速解锁”，主密码解锁不受影响。
+- `dev.codex.cipherbook/lan_network`：iOS 上为 no-op。Dart 侧本来就只在 Android
+  调用该通道（Android 的 MulticastLock）；iOS 的局域网发现使用 UDP 广播 +
+  HTTP，不需要等价锁，也不引入多播 entitlement。
 
-### 宿主工程和签名
+不需要额外原生插件（没有引入 `local_auth` 等依赖），Keychain 使用默认
+keychain-access-group，因此 SideStore 重签名无需额外 entitlement。
 
-- 生成并提交 `ios/Runner`、Xcode workspace 和必要的 scheme；
-- 选择唯一的 Bundle ID，正式项目不得继续使用 `com.example.*`；
-- 配置开发团队、证书、Provisioning Profile 和 App Store Connect 记录；
-- 配置应用图标、启动页、显示名称和版本同步。
+### Info.plist 权限声明（只加代码实际需要的）
 
-### 快速解锁
+- `NSFaceIDUsageDescription`：快速解锁使用面容/触控识别时必需。
+- `NSLocalNetworkUsageDescription`：局域网同步的 UDP 广播发现和本机 HTTP
+  服务会触发 iOS 的本地网络权限提示。
+- **没有**加入 `NSBonjourServices`：代码使用自有 UDP 广播协议（端口
+  `45821`），不使用 Bonjour/mDNS。
+- **没有**加入 ATS 例外（`NSAllowsLocalNetworking` 等）：Dart 的
+  HttpClient 直连 socket，不经过系统 ATS；是否需要额外配置须在真机验证后决定。
 
-现有 `DeviceKeyStore` 通过 MethodChannel 调用平台原生能力。iOS 需要新增 Swift 实现：
+### Liquid Glass（仅 iOS）
 
-- 使用 Keychain 保存经过设备保护的 KEK；
-- 使用 LocalAuthentication 调用 Face ID 或 Touch ID；
-- 生物识别集合变化或认证失败时使旧缓存不可用；
-- 不保存主密码、明文 KEK/DEK 或可绕过的布尔开关；
-- 在 `Info.plist` 提供准确的 `NSFaceIDUsageDescription`。
+- `lib/presentation/app/cipherbook_prism_app.dart` 仅在
+  `defaultTargetPlatform == TargetPlatform.iOS` 时开启 `liquidGlass`；
+  Android/Windows 保持关闭，桌面行为不变。
+- `packages/prism_shell` 的 `FrontendShellApp` 在系统“减弱动效”
+  （`MediaQuery.disableAnimations`）或设置 `reduceMotion` 时自动关闭玻璃效果。
+  iOS 的“减弱透明度”目前没有 Flutter 层可用的开关，未做特殊处理。
 
-原生桥接完成前，现有 MethodChannel 会返回“不支持”，不得把 iOS 描述为支持快速解锁。
+### CI：未签名 IPA（GitHub Actions）
 
-### 文件和导入导出
+`.github/workflows/build-ios-sidestore.yml`（手动触发或 `main` 分支相关路径变更时）：
 
-`file_selector` 的 iOS 实现支持打开文件，但不支持当前使用的目录选择和 `getSaveLocation`。
-因此不能直接复用 Android 的导出分支。需要选择以下一种方式：
+1. 在 macOS Runner 上 `flutter pub get`、静态分析和测试；
+2. `flutter build ios --release --no-codesign` 生成未签名 `.app`；
+3. 打包为 `Cipherbook-<version>-ios-unsigned.ipa` 并作为 artifact 上传（保留 7 天）。
 
-1. 生成临时文件，通过系统分享面板交给“文件”、AirDrop 或其他应用；
-2. 实现 `UIDocumentPickerViewController`，让用户选择保存位置；
-3. 使用经过审查、支持 iOS 文档导出的 Flutter 插件。
+工作流不使用任何证书、provisioning profile 或 secret。该工作流尚未实际运行验证。
 
-必须覆盖 `.pwv`、Bitwarden JSON/CSV 和异常取消流程，并确保临时明文交换文件在完成后可删除。
+## SideStore 安装（免费 Apple ID）
 
-### 局域网同步
+1. 在 GitHub Actions 中手动运行（或等待 `main` 推送触发）上工作流，下载
+   `cipherbook-ios-unsigned` artifact，解压得到 `.ipa`。
+2. 把 `.ipa` 传到 iPhone，在 SideStore 中选择该文件进行安装；SideStore 会用
+   你的免费 Apple ID 现场签名（无需付费开发者账号、无需 App Store）。
+3. **免费签名 7 天过期**：到期后 app 无法打开，必须在 SideStore 中刷新/重装
+   签名（SideStore 可在后台自动刷新，但前提是满足其刷新条件）。
+4. 首次启动时按系统提示允许本地网络（局域网同步时）和面容/触控识别
+   （快速解锁时）。
+5. 也可在 Mac 上本地构建：装好 Xcode + Flutter 后在仓库根目录执行
+   `flutter build ios --release --no-codesign`，把
+   `build/ios/iphoneos/Runner.app` 打成 `Payload/*.app` 的 zip 即为未签名 IPA，
+   再交给 SideStore 安装。
 
-- 增加 `NSLocalNetworkUsageDescription`；
-- 如系统策略阻止局域网 HTTP，评估 `NSAllowsLocalNetworking` 的最小范围配置；
-- 验证 UDP 广播发现、HTTP 传输、前后台切换和锁定后的监听停止；
-- 保持仅在前台、已解锁且用户主动同步时运行；
-- 不在公共 Wi-Fi 或公网端口上使用。
+_bundle ID 提示_：若 `com.example.cipherbook` 与已有侧载冲突，在 Xcode 中把
+Runner 的 Bundle Identifier 改成你自己的唯一值（例如 `com.example.cipherbook.<你的后缀>`），
+SideStore 重签名时也会处理应用标识。
 
-iOS 仍沿用“无中心服务器、传输加密 `.pwv`、主密码不直接发送”的协议边界，但必须重新验证
-真实设备上的权限提示、地址选择和超时行为。
+## 已知限制（Phase 1 未解决，需真机验证或后续迭代）
 
-### 界面与隐私
+- **导出流程**：`file_selector` 的 iOS 实现不支持当前使用的
+  `getSaveLocation`（桌面保存对话框），`.pwv` 与 Bitwarden JSON/CSV 导出在
+  iOS 上会失败；导入（`openFile`）可用。后续方案：在 `lib/services/` 增加
+  系统分享面板（临时文件 + `UIActivityViewController`）导出，需单独设计与测试。
+- **未真机验证**：macOS 编译、Keychain + Face ID、本地网络权限弹窗、UDP 广播
+  在 iOS 上是否被系统放行、HTTP 局域网传输、前后台切换和自动锁定遮罩都未验证。
+- **布局**：Prism 移动端分支已包含 iOS（`TargetPlatform.iOS`），但安全区、键盘
+  和窄屏只在 iOS 模拟器/真机上验证后才算数；不要假设桌面交互在 iPhone 上成立。
+- **隐私遮罩**：iOS 没有 Android `FLAG_SECURE` 的等价公开开关，后台/任务切换器
+  遮罩仍需单独实现与验证。
+- **图标**：仍为模板默认图标，分发前替换。
+- 仓库里不要提交 `build/`、`dist/`、证书、provisioning profile 或签名密钥。
 
-- 把只判断 Android 的手机布局扩展为 Android 与 iOS 共用的移动端分支；
-- 适配安全区、键盘、窄屏、横屏和系统深浅色；
-- 在进入后台或应用切换器时遮住密码条目；
-- 评估截图和录屏风险。iOS 没有与 Android `FLAG_SECURE` 完全等价的公开通用开关；
-- 不把桌面端的鼠标、窗口尺寸和右键交互假设带到 iPhone。
+## 验收条件（全部完成后才可称为“支持 iOS”）
 
-## 未来构建路径
-
-### Mac 真机开发
-
-1. 安装 Xcode 和 Flutter iOS 工具链；
-2. 执行 `flutter doctor -v`，确认 CocoaPods、签名设备和 Xcode 均通过；
-3. 在仓库中生成并审查 iOS 宿主工程；
-4. 用 Xcode 自动签名连接真实 iPhone；
-5. 在设备上验证创建密码库、重启解锁、Face ID、导入导出和局域网同步。
-
-免费 Apple ID 的个人签名通常需要定期重新部署，适合短期测试，不适合作为长期密码库安装方案。
-
-### 付费开发者分发
-
-- TestFlight：适合受控测试，每个构建有有效期；
-- Ad Hoc：适合登记过 UDID 的少量设备；
-- App Store 或不公开分发：适合长期安装和正式更新；
-- App Store Connect API Key、证书和 Provisioning Profile 只能放在本地安全存储或受保护的
-  CI Secrets 中，不得提交到仓库。
-
-### GitHub Actions
-
-公开仓库可以使用 macOS Runner 做未签名编译，或者在具备付费开发者凭据时生成签名产物并上传
-TestFlight。当前仓库尚未配置 iOS 工作流；添加时必须遵守：
-
-- 未签名构建可以处理普通提交；
-- 签名 Secrets 不得暴露给不可信 Pull Request；
-- 签名任务限制为手动触发或受保护分支；
-- macOS Runner 不能替代真实 iPhone 上的 Face ID、文件和局域网测试；
-- 工作流、签名方式和产物说明必须与本文同步更新。
-
-## App Store 准备
-
-在真正提交审核前至少需要：
-
-- 唯一 Bundle ID 和稳定的应用图标；
-- 隐私政策、支持网址、App Store 截图、分类和年龄分级；
-- App 隐私标签，并与实际数据收集行为一致；
-- 对标准加密使用情况完成出口合规问答；
-- Face ID、本地网络和文件访问的用途说明；
-- 不含真实凭据的审核步骤，确保审核员可以创建本地密码库；
-- 如在中国大陆区提供下载，确认适用的 App 备案和其他本地合规要求。
-
-## 验收条件
-
-只有同时满足以下条件，才能把平台表改为“支持 iOS”：
-
-1. `ios/` 工程可稳定构建；
-2. 至少一台真实 iPhone 完成安装和升级；
-3. 创建、解锁、自动锁定、重启和快速解锁通过；
-4. `.pwv` 与 Bitwarden JSON/CSV 导入导出通过；
-5. Android、Windows 与 iOS 之间的局域网双向同步通过；
-6. 锁屏、后台、取消权限和网络中断有明确失败行为；
-7. 文档说明可用的安装渠道、签名有效期和已知限制。
+1. CI 的未签名构建成功产出 IPA，且至少一台真实 iPhone 经 SideStore 安装成功；
+2. 创建密码库、重启解锁、自动锁定、迁移后快速解锁（Face ID/Touch ID）通过，
+   生物识别变化后旧缓存失效；
+3. `.pwv` 与 Bitwarden JSON/CSV 导入及导出通过（含取消流程）；
+4. Android、Windows 与 iOS 之间局域网同步双向通过；
+5. 锁屏、切后台、取消权限、网络中断时行为明确且不泄露数据；
+6. 本文档记录实际安装渠道、7 天签名刷新要求和已知限制。

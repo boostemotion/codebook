@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,10 +67,13 @@ class _CipherbookPrismAppState extends State<CipherbookPrismApp>
         overrides: [
           vaultControllerProvider.overrideWithValue(widget.controller),
           initialShellSettingsProvider.overrideWithValue(
-            const ShellSettings(
+            ShellSettings(
               themeMode: ThemeMode.dark,
               seedColor: CipherbookVisualTokens.accent,
-              liquidGlass: false,
+              // Liquid Glass is an iOS-only exploration (Phase 1). Android and
+              // Windows keep the non-glass rendering; FrontendShellApp also
+              // drops glass when the system-level reduce-motion setting is on.
+              liquidGlass: defaultTargetPlatform == TargetPlatform.iOS,
               sidebarExpanded: true,
               floatingNavigationBar: true,
               compactDensity: false,

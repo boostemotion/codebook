@@ -1,5 +1,5 @@
 name: cipherbook
-description: Local-first encrypted password vault for Android and Windows.
+description: Local-first encrypted password vault for Android, Windows and iOS (unsigned SideStore build).
 # App version (major.minor.patch) + monotonically increasing build number.
 # Android and Windows both inherit this value. See README.md for release rules.
 version: 1.6.13

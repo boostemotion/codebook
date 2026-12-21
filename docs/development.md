@@ -120,14 +120,26 @@ $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
 - `MainActivity` 设置了 `FLAG_SECURE`，因此 ADB 截图通常是黑的；这是预期安全行为。
 - 局域网同步依赖前台 Multicast Lock，锁屏、锁定或进入后台后会停止分享。
 
-## iOS
+## iOS（SideStore 未签名构建）
 
-当前仓库没有 `ios/` 宿主工程，不能从 Windows 生成或安装 iOS 应用。必须在 macOS 上使用
-Xcode 完成原生编译、签名和真机验证。
+仓库已包含标准 Flutter iOS 宿主工程（`ios/`）。Windows 开发机不能编译、签名或
+安装 iOS 应用；原生编译必须在 macOS（或 GitHub Actions 的 macOS Runner）上完成，
+且 Phase 1 尚未在真实 iPhone 上验证。详细状态、原生桥接、权限声明和验收条件见
+[`ios.md`](ios.md)。在该文档的验收条件完成前，不要添加“支持 iOS”的发布声明。
 
-iOS 接入前还需要 Keychain / Face ID、系统分享导出、本地网络权限、移动端布局和隐私遮罩。
-所需工作、可选分发方式及验收条件统一记录在 [`ios.md`](ios.md)。在该文档列出的验收条件完成前，
-不要添加“支持 iOS”的构建说明或发布声明。
+GitHub Actions 工作流 `.github/workflows/build-ios-sidestore.yml` 会在 macOS 上
+执行 `flutter build ios --release --no-codesign` 并打包未签名 IPA（不使用任何
+证书、provisioning profile 或 secret），产物为 artifact
+`cipherbook-ios-unsigned`。也可以在 Mac 本地执行相同命令后，把
+`build/ios/iphoneos/Runner.app` 放进 `Payload/` 打成 zip 作为 `.ipa`。
+
+把未签名 IPA 交给 SideStore，用免费 Apple ID 侧载安装即可，不需要 App Store
+发布，也不需要付费 Apple Developer Program 账号。但免费签名 **7 天过期**，
+到期后必须在 SideStore 中刷新签名才能继续打开应用。
+
+Phase 1 已知限制：导出流程依赖的 `getSaveLocation` 在 iOS 上不可用（系统分享
+面板导出待后续实现），默认图标仍是模板图标，Keychain/快速解锁与局域网同步
+均待真机验证。
 
 ## 浏览器扩展
 

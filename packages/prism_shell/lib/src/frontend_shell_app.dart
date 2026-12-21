@@ -43,6 +43,17 @@ class FrontendShellApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(shellSettingsProvider);
+    // Glass is a decorative rendering mode: never enable it when the user
+    // asked the OS (or this app) to reduce motion. MediaQuery may not exist
+    // above the app root, so fall back to the platform accessibility flag.
+    final reduceMotion =
+        settings.reduceMotion ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ??
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .disableAnimations);
     return PrismApp(
       title: title,
       theme: themeBuilder(settings, Brightness.light),
@@ -54,7 +65,9 @@ class FrontendShellApp extends ConsumerWidget {
       textScale: settings.textScale,
       minTextScale: minTextScale,
       maxTextScale: maxTextScale,
-      liquidGlass: settings.liquidGlass ? LiquidGlassQuality.standard : null,
+      liquidGlass: settings.liquidGlass && !reduceMotion
+          ? LiquidGlassQuality.standard
+          : null,
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
         final media = MediaQuery.of(context);

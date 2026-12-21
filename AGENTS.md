@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-This is a Flutter app (`cipherbook`) targeting Android and Windows. It stores sensitive vault data locally and supports encrypted LAN synchronization.
+This is a Flutter app (`cipherbook`) targeting Android, Windows, and iOS (Phase 1: unsigned SideStore build, not yet device-verified). It stores sensitive vault data locally and supports encrypted LAN synchronization.
 - `lib/`: application code
 - `lib/models/`: data models
 - `lib/services/`: crypto, storage, Bitwarden interchange, quick unlock, LAN sync, and utility services
@@ -11,7 +11,7 @@ This is a Flutter app (`cipherbook`) targeting Android and Windows. It stores se
 - `packages/prism_shell/`: reusable responsive shell and navigation
 - `plugins/prism_ui/`: bundled Prism component and motion library
 - `test/`: unit and flow tests (`*_test.dart`)
-- `android/`, `windows/`: platform host code
+- `android/`, `windows/`, `ios/`: platform host code
 - `docs/`: architecture, frontend, design, security, development, and release documentation
 - `packaging/`: Windows installer scripts
 - `tool/`: debug and asset helper scripts
@@ -57,7 +57,7 @@ No explicit coverage gate is configured; treat meaningful regression coverage as
 - Keep `README.md`, `CHANGELOG.md`, `docs/architecture.md`, `docs/frontend.md`,
   `docs/security.md`, and `docs/release.md` aligned with actual behavior.
 - `pubspec.yaml` is the only source of the application version and build number.
-- Document unsupported boundaries explicitly; do not claim Bitwarden parity, independent security audit, production signing, or iOS support.
+- Document unsupported boundaries explicitly; do not claim Bitwarden parity, independent security audit, production signing, or verified iOS support until the acceptance conditions in `docs/ios.md` are met.
 - Keep platform-specific build and ADB commands in `docs/development.md` rather than duplicating them across many files.
 - Keep only current design guidance in `docs/design/`; do not commit builder tasks, review rounds, or transient QA reports.
 - Preserve `packages/prism_shell/LICENSE`, `plugins/prism_ui/LICENSE`, `plugins/prism_ui/NOTICE`, and

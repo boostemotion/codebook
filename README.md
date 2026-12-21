@@ -33,7 +33,7 @@ Chromium 浏览器自动填充。密码默认只保存在当前设备，主密�
 | Android 7.0+ / API 24+ | 支持 | Flutter 应用；快速解锁要求强生物识别 |
 | Chrome / Edge 123+ | 可用 | Manifest V3；当前通过“加载已解压的扩展程序”使用 |
 | 自托管 Linux VPS | 可用 | Go + SQLite；支持 systemd 和 GitHub Release 升级 |
-| iOS / iPadOS | 规划中 | 尚无宿主工程、Keychain / Face ID 和签名配置 |
+| iOS / iPadOS | Phase 1（未验证） | 已有宿主工程、Keychain + Face ID 桥接和未签名 IPA 的 SideStore 侧载路径；免费签名 7 天过期，待真机验证 |
 
 iOS 的边界和后续路径见 [`docs/ios.md`](docs/ios.md)。
 
@@ -170,7 +170,7 @@ npm run build
 ## 目前不承诺
 
 - Windows、Android 安装包尚未正式签名，Android `applicationId` 仍为开发值。
-- iOS 尚不能编译、签名或安装。
+- iOS 仅有 Phase 1 的未签名 SideStore 构建路径，尚未在真实 iPhone 上验证；导出流程仍待实现。
 - 浏览器扩展尚未上架商店，也未完成固定扩展 ID、商店披露和第三方安全审计。
 - VPS 为单账号自托管版本，不支持多账号、Web 管理、集群、高可用或自动 blob 垃圾回收。
 - VPS 已完成基本 Windows / Android 自托管联调，但长时间压力、故障恢复、生产迁移演练和
