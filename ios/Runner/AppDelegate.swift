@@ -39,6 +39,7 @@ import UIKit
 private final class CipherbookChannelHandlers {
   private static let keyStoreService = "dev.codex.cipherbook.device_key_store"
   private static let keyStoreAccount = "wrapped_dek"
+  private static let markerAccount = "wrapped_dek_present"
   private static let quickUnlockReason = "使用面容或触控识别快速解锁 Cipherbook"
 
   private var channels: [FlutterMethodChannel] = []
@@ -108,6 +109,7 @@ private final class CipherbookChannelHandlers {
     case "clear":
       clearPendingRead()
       SecItemDelete(keyStoreQuery as CFDictionary)
+      SecItemDelete(markerQuery as CFDictionary)
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -124,8 +126,21 @@ private final class CipherbookChannelHandlers {
     return canEvaluate && context.biometryType != .none
   }
 
+  /// Non-gated presence marker for the cache below. Probing the gated item
+  /// itself at launch is not free: matching an access-control-protected
+  /// item evaluates its ACL and presents Face ID before the user taps
+  /// anything. The marker carries no secret, so checking it never prompts;
+  /// the gated item is only touched by an explicit quick-unlock read.
+  private var markerQuery: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: Self.keyStoreService,
+      kSecAttrAccount as String: Self.markerAccount,
+    ]
+  }
+
   private func hasWrappedDekCache() -> Bool {
-    var query = keyStoreQuery
+    var query = markerQuery
     query[kSecReturnAttributes as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
@@ -173,6 +188,20 @@ private final class CipherbookChannelHandlers {
     query[kSecValueData as String] = typedData.data
     let status = SecItemAdd(query as CFDictionary, nil)
     if status == errSecSuccess {
+      // Record presence with the non-gated marker so later launches can
+      // report "enabled" without evaluating the gated item's ACL.
+      SecItemDelete(markerQuery as CFDictionary)
+      var marker = markerQuery
+      marker[kSecAttrAccessible as String] =
+        kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      marker[kSecValueData as String] = Data([1])
+      let markerStatus = SecItemAdd(marker as CFDictionary, nil)
+      if markerStatus != errSecSuccess {
+        NSLog(
+          "Cipherbook quick unlock marker store failed: Keychain status %d",
+          markerStatus
+        )
+      }
       result(nil)
     } else {
       // Surface the Keychain status for diagnosis (e.g. under re-signed /
@@ -195,7 +224,9 @@ private final class CipherbookChannelHandlers {
     }
     let context = LAContext()
     context.localizedFallbackTitle = ""
+    context.localizedReason = Self.quickUnlockReason
     var error: NSError?
+    // Availability check only; this never shows a prompt.
     guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
       result(nil)
       return
@@ -203,32 +234,26 @@ private final class CipherbookChannelHandlers {
     readGeneration += 1
     let generation = readGeneration
     pendingReadResult = result
-    context.evaluatePolicy(
-      .deviceOwnerAuthenticationWithBiometrics,
-      localizedReason: Self.quickUnlockReason
-    ) { [weak self] success, error in
-      if !success, let nsError = error as? NSError {
-        NSLog(
-          "Cipherbook quick unlock authentication failed: error %d",
-          nsError.code
-        )
-      }
+    var query = keyStoreQuery
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    query[kSecReturnData as String] = true
+    query[kSecUseAuthenticationContext as String] = context
+    // Exactly one prompt per unlock: SecItemCopyMatching evaluates the
+    // item's biometry access control itself using this (unevaluated)
+    // context. Evaluating the policy separately first and then querying
+    // the Keychain presents Face ID twice for a single unlock, because
+    // the ACL is authenticated independently of that first evaluation.
+    // The copy blocks while the prompt is shown, so run it off the main
+    // queue and hop back to reply.
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
       DispatchQueue.main.async {
         guard let self, self.pendingReadResult != nil, self.readGeneration == generation else {
           return
         }
         let pending = self.pendingReadResult
         self.pendingReadResult = nil
-        guard success else {
-          pending?(nil)
-          return
-        }
-        var query = self.keyStoreQuery
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        query[kSecReturnData as String] = true
-        query[kSecUseAuthenticationContext as String] = context
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecSuccess {
           pending?(item as? Data)
         } else {
