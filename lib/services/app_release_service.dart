@@ -12,6 +12,8 @@ import 'vps_release_service.dart' show cipherbookGitHubRepository;
 
 const int _releaseResponseLimit = 512 * 1024;
 
+const String _rateLimitedMessage = 'GitHub 更新接口暂时限流，请稍后再试。';
+
 typedef AppReleaseHttpClientFactory = HttpClient Function();
 
 abstract interface class AppReleaseProvider {
@@ -21,6 +23,13 @@ abstract interface class AppReleaseProvider {
   /// platform, and a release must carry an asset for that platform.
   /// Drafts, GitHub prereleases, suffixed tags, and other products'
   /// tags (`vps-v…`, `ext-v…`) are ignored.
+  ///
+  /// The primary source is the GitHub Releases JSON API. Unauthenticated
+  /// API calls share a per-IP quota; when GitHub answers 403 rate-limited,
+  /// the checker falls back to the public Atom release feed (same tag
+  /// eligibility, but the feed carries no asset list, so fallback results
+  /// have no matched asset name). Returns null when no eligible stable
+  /// release exists — that is an accurate empty state, not an error.
   Future<AppReleaseInfo?> latestStableRelease({TargetPlatform? platform});
 }
 
@@ -28,11 +37,13 @@ class AppReleaseService implements AppReleaseProvider {
   const AppReleaseService({
     AppReleaseHttpClientFactory? clientFactory,
     this.releasesUri,
+    this.releaseFeedUri,
     this.requestTimeout = const Duration(seconds: 12),
   }) : _clientFactory = clientFactory;
 
   final AppReleaseHttpClientFactory? _clientFactory;
   final Uri? releasesUri;
+  final Uri? releaseFeedUri;
   final Duration requestTimeout;
 
   Uri get _effectiveReleasesUri =>
@@ -42,6 +53,10 @@ class AppReleaseService implements AppReleaseProvider {
         '/repos/$cipherbookGitHubRepository/releases',
         {'per_page': '50'},
       );
+
+  Uri get _effectiveReleaseFeedUri =>
+      releaseFeedUri ??
+      Uri.https('github.com', '/$cipherbookGitHubRepository/releases.atom');
 
   @override
   Future<AppReleaseInfo?> latestStableRelease({
@@ -56,23 +71,17 @@ class AppReleaseService implements AppReleaseProvider {
       ..connectionTimeout = requestTimeout
       ..userAgent = 'Cipherbook-Updater';
     try {
-      final request = await client
-          .getUrl(_effectiveReleasesUri)
-          .timeout(requestTimeout);
-      request
-        ..followRedirects = false
-        ..persistentConnection = false;
-      request.headers
-        ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
-        ..set('X-GitHub-Api-Version', '2022-11-28');
-      final response = await request.close().timeout(requestTimeout);
-      final body = await _readLimited(response).timeout(requestTimeout);
-      if (response.statusCode != HttpStatus.ok) {
-        throw AppReleaseException(
-          'GitHub Release 请求失败（${response.statusCode}）。',
-        );
+      return await _fetchFromApi(client, platformTag);
+    } on _RateLimited {
+      // The JSON API is quota-limited per IP and needs no token here: fall
+      // back to the public Atom feed, which GitHub does not rate-limit the
+      // same way. Only if that also fails do we surface the rate limit to
+      // the user — as an actionable retry message, not a bare status code.
+      try {
+        return await _fetchFromAtomFeed(client, platformTag);
+      } on Object {
+        throw const AppReleaseException(_rateLimitedMessage);
       }
-      return _latestStableRelease(body, platformTag);
     } on AppReleaseException {
       rethrow;
     } on TimeoutException {
@@ -88,7 +97,67 @@ class AppReleaseService implements AppReleaseProvider {
     }
   }
 
-  AppReleaseInfo? _latestStableRelease(List<int> body, String platformTag) {
+  Future<AppReleaseInfo?> _fetchFromApi(
+    HttpClient client,
+    String platformTag,
+  ) async {
+    final request = await client
+        .getUrl(_effectiveReleasesUri)
+        .timeout(requestTimeout);
+    request
+      ..followRedirects = false
+      ..persistentConnection = false;
+    request.headers
+      ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
+      ..set('X-GitHub-Api-Version', '2022-11-28');
+    final response = await request.close().timeout(requestTimeout);
+    final body = await _readLimited(response).timeout(requestTimeout);
+    final status = response.statusCode;
+    if (status == HttpStatus.forbidden) {
+      final remaining = response.headers.value('x-ratelimit-remaining');
+      final bodyText = utf8.decode(body, allowMalformed: true).toLowerCase();
+      if (remaining == '0' || bodyText.contains('rate limit')) {
+        throw const _RateLimited();
+      }
+      throw const AppReleaseException('GitHub 拒绝了更新检测请求，请稍后再试。');
+    }
+    if (status == HttpStatus.notFound) {
+      // No releases endpoint (e.g. renamed repository): an accurate
+      // empty state, not a failure the user can act on.
+      return null;
+    }
+    if (status != HttpStatus.ok) {
+      throw AppReleaseException('GitHub Release 请求失败，请稍后再试。');
+    }
+    return _latestStableReleaseFromApi(body, platformTag);
+  }
+
+  Future<AppReleaseInfo?> _fetchFromAtomFeed(
+    HttpClient client,
+    String platformTag,
+  ) async {
+    final request = await client
+        .getUrl(_effectiveReleaseFeedUri)
+        .timeout(requestTimeout);
+    request
+      ..followRedirects = false
+      ..persistentConnection = false;
+    request.headers.set(
+      HttpHeaders.acceptHeader,
+      'application/atom+xml, application/xml;q=0.9',
+    );
+    final response = await request.close().timeout(requestTimeout);
+    final body = await _readLimited(response).timeout(requestTimeout);
+    if (response.statusCode != HttpStatus.ok) {
+      throw const _RateLimited();
+    }
+    return _latestStableReleaseFromAtom(body, platformTag);
+  }
+
+  AppReleaseInfo? _latestStableReleaseFromApi(
+    List<int> body,
+    String platformTag,
+  ) {
     final decoded = jsonDecode(utf8.decode(body));
     if (decoded is! List<dynamic>) {
       throw const FormatException('GitHub release response must be a list.');
@@ -132,6 +201,87 @@ class AppReleaseService implements AppReleaseProvider {
       }
     }
     return latest;
+  }
+
+  /// Atom fallback parser. The feed has no draft/prerelease flags or asset
+  /// lists, so eligibility is tag-based only (drafts never appear in the
+  /// feed); results therefore carry no matched asset name.
+  AppReleaseInfo? _latestStableReleaseFromAtom(
+    List<int> body,
+    String platformTag,
+  ) {
+    final xml = utf8.decode(body);
+    final entries = RegExp(
+      r'<entry\b[^>]*>([\s\S]*?)</entry>',
+      caseSensitive: false,
+    ).allMatches(xml);
+    AppReleaseInfo? latest;
+    for (final entryMatch in entries) {
+      final entry = entryMatch.group(1)!;
+      final links = RegExp(
+        r'''<link\b[^>]*\bhref="([^"]+)"[^>]*>''',
+        caseSensitive: false,
+      ).allMatches(entry).map((match) => _decodeXml(match.group(1)!));
+      String? pageUrl;
+      String? tagName;
+      for (final href in links) {
+        final uri = Uri.tryParse(href);
+        if (uri == null ||
+            uri.scheme != 'https' ||
+            uri.host != 'github.com' ||
+            uri.userInfo.isNotEmpty) {
+          continue;
+        }
+        final tagIndex = uri.pathSegments.indexWhere(
+          (segment) => segment == 'tag',
+        );
+        if (tagIndex < 0 || tagIndex + 1 >= uri.pathSegments.length) {
+          continue;
+        }
+        pageUrl = href;
+        tagName = uri.pathSegments[tagIndex + 1];
+        break;
+      }
+      if (pageUrl == null || tagName == null) {
+        continue;
+      }
+      final version = _eligibleVersion(tagName, platformTag);
+      if (version == null) {
+        continue;
+      }
+      final release = AppReleaseInfo(
+        tagName: tagName,
+        version: version,
+        pageUrl: pageUrl,
+        title: _entryText(entry, 'title'),
+        publishedAt: DateTime.tryParse(
+          _entryText(entry, 'updated') ?? '',
+        )?.toUtc(),
+      );
+      if (latest == null ||
+          compareSemanticVersions(release.version, latest.version)! > 0) {
+        latest = release;
+      }
+    }
+    return latest;
+  }
+
+  String? _entryText(String entry, String tag) {
+    final match = RegExp(
+      '<$tag\\b[^>]*>([\\s\\S]*?)</$tag>',
+      caseSensitive: false,
+    ).firstMatch(entry);
+    final value = match == null ? null : _decodeXml(match.group(1)!).trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  String _decodeXml(String value) {
+    return value
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'");
   }
 
   /// Returns the semantic version when [tagName] may be offered as a stable
@@ -205,6 +355,10 @@ class AppReleaseService implements AppReleaseProvider {
     }
     return bytes.takeBytes();
   }
+}
+
+class _RateLimited implements Exception {
+  const _RateLimited();
 }
 
 class _ReleaseAsset {

@@ -178,12 +178,185 @@ void main() {
       },
     );
   });
+
+  group('rate limiting and fallback', () {
+    test('403 rate limit falls back to the Atom feed', () async {
+      var atomHits = 0;
+      final server = await _servePaths((request) async {
+        if (request.uri.path == '/releases.atom') {
+          atomHits++;
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType('application', 'atom+xml')
+            ..write(
+              _atomFeed([
+                _atomEntry('ios-v2.0.0'),
+                _atomEntry('v1.5.0'),
+                _atomEntry('vps-v0.2.0'),
+              ]),
+            );
+        } else {
+          request.response
+            ..statusCode = HttpStatus.forbidden
+            ..headers.set('x-ratelimit-remaining', '0')
+            ..headers.contentType = ContentType('application', 'json')
+            ..write('{"message":"API rate limit exceeded"}');
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      final ios = await _service(
+        server,
+      ).latestStableRelease(platform: TargetPlatform.iOS);
+      expect(ios?.tagName, 'ios-v2.0.0');
+      // The feed carries no asset list, so no asset is matched.
+      expect(ios?.assetName, isNull);
+
+      final android = await _service(
+        server,
+      ).latestStableRelease(platform: TargetPlatform.android);
+      expect(android?.tagName, 'v1.5.0');
+      expect(atomHits, greaterThanOrEqualTo(2));
+    });
+
+    test(
+      'rate-limited API with only ineligible feed tags returns null',
+      () async {
+        final server = await _servePaths((request) async {
+          if (request.uri.path == '/releases.atom') {
+            request.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'atom+xml')
+              ..write(
+                _atomFeed([
+                  _atomEntry('ios-v1.6.13-phase1'),
+                  _atomEntry('vps-v0.2.0'),
+                ]),
+              );
+          } else {
+            request.response
+              ..statusCode = HttpStatus.forbidden
+              ..headers.set('x-ratelimit-remaining', '0')
+              ..headers.contentType = ContentType('application', 'json')
+              ..write('{"message":"API rate limit exceeded"}');
+          }
+          await request.response.close();
+        });
+        addTearDown(() => server.close(force: true));
+
+        // The phase1 prerelease must not be offered as a stable update,
+        // and the accurate empty state is null rather than an error.
+        expect(
+          await _service(
+            server,
+          ).latestStableRelease(platform: TargetPlatform.iOS),
+          isNull,
+        );
+        expect(
+          await _service(
+            server,
+          ).latestStableRelease(platform: TargetPlatform.android),
+          isNull,
+        );
+      },
+    );
+
+    test('403 rate limit with failing feed surfaces a retry message', () async {
+      final server = await _servePaths((request) async {
+        if (request.uri.path == '/releases.atom') {
+          request.response.statusCode = HttpStatus.internalServerError;
+        } else {
+          request.response
+            ..statusCode = HttpStatus.forbidden
+            ..headers.set('x-ratelimit-remaining', '0')
+            ..headers.contentType = ContentType('application', 'json')
+            ..write('{"message":"API rate limit exceeded"}');
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      await expectLater(
+        _service(server).latestStableRelease(platform: TargetPlatform.iOS),
+        throwsA(
+          isA<AppReleaseException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('限流'), contains('稍后再试')),
+          ),
+        ),
+      );
+    });
+
+    test('non-rate-limit 403 does not fall back', () async {
+      var atomHits = 0;
+      final server = await _servePaths((request) async {
+        if (request.uri.path == '/releases.atom') {
+          atomHits++;
+        }
+        request.response
+          ..statusCode = HttpStatus.forbidden
+          ..headers.contentType = ContentType('application', 'json')
+          ..write('{"message":"Forbidden"}');
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      await expectLater(
+        _service(server).latestStableRelease(platform: TargetPlatform.iOS),
+        throwsA(isA<AppReleaseException>()),
+      );
+      expect(atomHits, 0);
+    });
+
+    test('404 from the API is an empty state, not an error', () async {
+      final server = await _servePaths((request) async {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+
+      expect(
+        await _service(
+          server,
+        ).latestStableRelease(platform: TargetPlatform.android),
+        isNull,
+      );
+    });
+  });
 }
 
 AppReleaseService _service(HttpServer server) {
   return AppReleaseService(
     releasesUri: Uri.parse('http://127.0.0.1:${server.port}/releases'),
+    releaseFeedUri: Uri.parse('http://127.0.0.1:${server.port}/releases.atom'),
   );
+}
+
+Future<HttpServer> _servePaths(
+  Future<void> Function(HttpRequest request) handler,
+) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen(handler);
+  return server;
+}
+
+String _atomFeed(List<String> entries) =>
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<feed xmlns="http://www.w3.org/2005/Atom">'
+    '${entries.join('\n')}'
+    '</feed>';
+
+String _atomEntry(String tagName) {
+  final pageUrl =
+      'https://github.com/boostemotion/codebook/releases/tag/$tagName';
+  return '<entry>'
+      '<id>tag:github.com,2008:Repository/1/$tagName</id>'
+      '<updated>2026-11-29T08:00:00Z</updated>'
+      '<link rel="alternate" type="text/html" href="$pageUrl"/>'
+      '<title>$tagName</title>'
+      '</entry>';
 }
 
 Future<HttpServer> _serveReleases(List<Map<String, Object?>> releases) async {

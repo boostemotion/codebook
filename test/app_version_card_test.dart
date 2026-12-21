@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cipherbook/models/app_update_models.dart';
 import 'package:cipherbook/presentation/theme/cipherbook_visual_tokens.dart';
 import 'package:cipherbook/presentation/tools/app_version_card.dart';
@@ -104,6 +106,81 @@ void main() {
     expect(find.text('无法打开 GitHub Release。'), findsOneWidget);
     expect(find.text('检查更新'), findsOneWidget);
   });
+
+  testWidgets('shows an accurate empty state when no release is eligible', (
+    tester,
+  ) async {
+    await _pumpCard(tester, const _FakeReleaseProvider(null));
+
+    await tester.tap(find.byKey(const ValueKey('prism-tools-check-update')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无适用于本平台的稳定应用 Release'), findsOneWidget);
+    expect(find.text('检查更新'), findsOneWidget);
+  });
+
+  testWidgets('shows the rate-limit message, not a bare status code', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      const _FakeReleaseProvider(
+        null,
+        error: AppReleaseException('GitHub 更新接口暂时限流，请稍后再试。'),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('prism-tools-check-update')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('限流'), findsOneWidget);
+    expect(find.textContaining('403'), findsNothing);
+    expect(find.text('检查更新'), findsOneWidget);
+  });
+
+  testWidgets('does not issue a duplicate request while checking', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    _FakeReleaseProvider.callCount = 0;
+    await _pumpCard(tester, _FakeReleaseProvider(null, gate: gate));
+
+    await tester.tap(find.byKey(const ValueKey('prism-tools-check-update')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('prism-tools-check-update')));
+    await tester.pump();
+    expect(_FakeReleaseProvider.callCount, 1);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(_FakeReleaseProvider.callCount, 1);
+    expect(find.text('暂无适用于本平台的稳定应用 Release'), findsOneWidget);
+  });
+}
+
+Future<void> _pumpCard(
+  WidgetTester tester,
+  AppReleaseProvider releaseProvider,
+) async {
+  await tester.pumpWidget(
+    PrismApp(
+      themeMode: ThemeMode.dark,
+      darkTheme: cipherbookPrismTheme(
+        const ShellSettings(liquidGlass: false),
+        Brightness.dark,
+      ),
+      home: Center(
+        child: SizedBox(
+          width: 760,
+          child: CipherbookAppVersionCard(
+            versionProvider: const _FakeVersionProvider('1.6.13'),
+            releaseProvider: releaseProvider,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 class _FakeVersionProvider implements AppVersionProvider {
@@ -116,17 +193,25 @@ class _FakeVersionProvider implements AppVersionProvider {
 }
 
 class _FakeReleaseProvider implements AppReleaseProvider {
-  const _FakeReleaseProvider(this.release);
+  const _FakeReleaseProvider(this.release, {this.error, this.gate});
 
   final AppReleaseInfo? release;
+  final Object? error;
+  final Completer<void>? gate;
 
   static TargetPlatform? requestedPlatform;
+  static int callCount = 0;
 
   @override
   Future<AppReleaseInfo?> latestStableRelease({
     TargetPlatform? platform,
   }) async {
     requestedPlatform = platform;
+    callCount++;
+    await gate?.future;
+    if (error != null) {
+      throw error!;
+    }
     return release;
   }
 }

@@ -231,7 +231,7 @@ class _CipherbookAppVersionCardState extends State<CipherbookAppVersionCard> {
         '${_release?.tagName ?? '新版本'} 可用',
         CipherbookVisualTokens.warning,
       ),
-      _UpdatePhase.none => ('GitHub 暂无应用 Release', muted),
+      _UpdatePhase.none => ('暂无适用于本平台的稳定应用 Release', muted),
       _UpdatePhase.failed => (
         _error ?? '版本检测失败，可重试',
         CipherbookVisualTokens.danger,
