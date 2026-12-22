@@ -99,6 +99,8 @@ class VaultController extends ChangeNotifier {
   bool _quickUnlockSupported = false;
   bool _quickUnlockEnabled = false;
   bool _allowQuickUnlockOnFirstLaunch = false;
+  String _biometricCapability = 'none';
+  bool _allowWeakBiometric = false;
   bool _masterPasswordVerifiedThisLaunch = false;
   String? _message;
   VaultData _vaultData = VaultData.empty();
@@ -136,6 +138,11 @@ class VaultController extends ChangeNotifier {
   bool get quickUnlockSupported => _quickUnlockSupported;
   bool get quickUnlockEnabled => _quickUnlockEnabled;
   bool get allowQuickUnlockOnFirstLaunch => _allowQuickUnlockOnFirstLaunch;
+
+  /// Platform biometric classification: `'strong'`, `'weak'`, or `'none'`.
+  String get quickUnlockCapability => _biometricCapability;
+
+  bool get weakBiometricQuickUnlockAllowed => _allowWeakBiometric;
   bool get canUseQuickUnlockNow =>
       _quickUnlockSupported &&
       _quickUnlockEnabled &&
@@ -188,7 +195,18 @@ class VaultController extends ChangeNotifier {
           ? result.document
           : null;
       _hasVault = !result.canCreate;
-      _quickUnlockSupported = await _deviceKeyStore.isSupported();
+      _biometricCapability = await _resolveBiometricCapability();
+      _allowWeakBiometric = await _quickUnlockPreferenceStore
+          .allowWeakBiometricQuickUnlock();
+      if (_biometricCapability == 'weak') {
+        // Align the native authenticator/key policy with the persisted
+        // opt-in before probing the cache. A policy flip clears stale
+        // keys/cache natively, so this also repairs half-configured state.
+        await _setNativeWeakBiometricAllowed(_allowWeakBiometric);
+      }
+      _quickUnlockSupported =
+          _biometricCapability == 'strong' ||
+          (_biometricCapability == 'weak' && _allowWeakBiometric);
       _quickUnlockEnabled =
           _quickUnlockSupported && await _deviceKeyStore.hasWrappedDekCache();
       _allowQuickUnlockOnFirstLaunch =
@@ -1711,6 +1729,8 @@ class VaultController extends ChangeNotifier {
         throw StateError(
           _quickUnlockIsIos
               ? '当前设备不支持面容识别快速解锁（可能未在系统设置中录入面容），无法开启。主密码解锁不受影响。'
+              : _biometricCapability == 'weak'
+              ? '当前设备仅支持弱级人脸识别，请先开启“允许弱级人脸快速解锁（安全性较低）”。'
               : '当前设备不支持快速解锁。',
         );
       }
@@ -1742,6 +1762,50 @@ class VaultController extends ChangeNotifier {
       await _quickUnlockPreferenceStore.setAllowQuickUnlockOnFirstLaunch(value);
       _allowQuickUnlockOnFirstLaunch = value;
       _message = value ? '冷启动时可以直接使用系统认证解锁。' : '冷启动后首次解锁需要输入主密码。';
+    });
+  }
+
+  Future<String> _resolveBiometricCapability() async {
+    final store = _deviceKeyStore;
+    if (store is WeakBiometricCapableDeviceKeyStore) {
+      return store.biometricCapability();
+    }
+    return (await store.isSupported()) ? 'strong' : 'none';
+  }
+
+  Future<void> _setNativeWeakBiometricAllowed(bool allowed) async {
+    final store = _deviceKeyStore;
+    if (store is WeakBiometricCapableDeviceKeyStore) {
+      await store.setWeakBiometricAllowed(allowed);
+    }
+  }
+
+  /// Android weak-biometric opt-in. Enabling only aligns the native
+  /// policy; the user still explicitly enables quick unlock afterwards
+  /// (which stores a fresh wrapped DEK under the weak policy). Disabling
+  /// resets quick unlock to a clean not-enabled state.
+  Future<VaultOperationResult> setAllowWeakBiometricQuickUnlock(bool value) {
+    return _runMutation(() async {
+      _ensureUnlocked();
+      if (value && _biometricCapability != 'weak') {
+        throw StateError('当前设备没有可用的弱级生物识别。');
+      }
+      await _quickUnlockPreferenceStore.setAllowWeakBiometricQuickUnlock(value);
+      await _setNativeWeakBiometricAllowed(value);
+      _allowWeakBiometric = value;
+      _quickUnlockSupported =
+          _biometricCapability == 'strong' ||
+          (_biometricCapability == 'weak' && value);
+      // A policy flip replaces keys/cache natively; reflect that here so
+      // the UI never claims quick unlock is on with a stale cache.
+      _quickUnlockEnabled = false;
+      if (_allowQuickUnlockOnFirstLaunch) {
+        await _quickUnlockPreferenceStore.setAllowQuickUnlockOnFirstLaunch(
+          false,
+        );
+        _allowQuickUnlockOnFirstLaunch = false;
+      }
+      _message = value ? '已允许弱级人脸快速解锁（安全性较低），请开启快速解锁完成设置。' : '已关闭弱级人脸快速解锁。';
     });
   }
 

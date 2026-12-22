@@ -194,6 +194,8 @@ class AppReleaseService implements AppReleaseProvider {
             : null,
         assetName: asset.name,
         assetUrl: asset.url,
+        assetDigest: asset.digest,
+        checksumManifestUrl: _checksumManifestUrl(entry['assets']),
       );
       if (latest == null ||
           compareSemanticVersions(release.version, latest.version)! > 0) {
@@ -317,6 +319,7 @@ class AppReleaseService implements AppReleaseProvider {
           url: asset['browser_download_url'] is String
               ? asset['browser_download_url'] as String
               : null,
+          digest: _assetDigestHex(asset['digest']),
         );
       }
     }
@@ -361,11 +364,38 @@ class _RateLimited implements Exception {
   const _RateLimited();
 }
 
+String? _checksumManifestUrl(dynamic assets) {
+  if (assets is! List<dynamic>) {
+    return null;
+  }
+  for (final asset in assets) {
+    if (asset is Map<String, dynamic> &&
+        asset['name'] is String &&
+        (asset['name'] as String).toLowerCase() == 'sha256sums' &&
+        asset['browser_download_url'] is String) {
+      return asset['browser_download_url'] as String;
+    }
+  }
+  return null;
+}
+
+String? _assetDigestHex(dynamic digest) {
+  if (digest is! String) {
+    return null;
+  }
+  final value = digest.contains(':')
+      ? digest.substring(digest.indexOf(':') + 1)
+      : digest;
+  final normalized = value.trim().toLowerCase();
+  return RegExp(r'^[0-9a-f]{64}$').hasMatch(normalized) ? normalized : null;
+}
+
 class _ReleaseAsset {
-  const _ReleaseAsset({required this.name, this.url});
+  const _ReleaseAsset({required this.name, this.url, this.digest});
 
   final String name;
   final String? url;
+  final String? digest;
 }
 
 class AppReleaseException implements Exception {

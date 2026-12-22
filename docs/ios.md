@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-截至 `1.6.14`，仓库已经包含标准 Flutter iOS 宿主工程（`ios/`），目标是
+截至 `1.6.15`，仓库已经包含标准 Flutter iOS 宿主工程（`ios/`），目标是
 **免费 Apple ID + SideStore 侧载**，不需要 App Store 发布，也不需要付费
 Apple Developer Program 账号。
 

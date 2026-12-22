@@ -52,6 +52,8 @@ class CipherbookToolsPage extends ConsumerWidget {
                                 ? controller.quickUnlockEnabled
                                       ? '已开启'
                                       : '设备支持，尚未开启'
+                                : controller.quickUnlockCapability == 'weak'
+                                ? '仅支持弱级人脸，尚未开启'
                                 : '当前设备不支持',
                             // Enable/disable/cold-start settings are
                             // reachable on iOS (Face ID) and Android

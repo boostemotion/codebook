@@ -7,6 +7,8 @@ class AppReleaseInfo {
     this.publishedAt,
     this.assetName,
     this.assetUrl,
+    this.assetDigest,
+    this.checksumManifestUrl,
   });
 
   final String tagName;
@@ -21,4 +23,13 @@ class AppReleaseInfo {
 
   /// Direct download URL of [assetName], when the API provided one.
   final String? assetUrl;
+
+  /// Lowercase hex SHA-256 of [assetName] from the GitHub asset `digest`
+  /// field, when provided. Updates without any verifiable checksum are
+  /// rejected by the download service (fail closed).
+  final String? assetDigest;
+
+  /// Download URL of the release's `SHA256SUMS` manifest asset, used to
+  /// resolve the expected digest when [assetDigest] is absent.
+  final String? checksumManifestUrl;
 }

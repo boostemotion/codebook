@@ -13,7 +13,7 @@
 - 不兼容变更：递增主版本，并补充迁移说明；
 - 每次重新打包都必须递增补丁版本；Android 隐藏的整数 `versionCode` 自动派生。
 
-当前版本为 `1.6.14`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.13`、`1.6.14`；
+当前版本为 `1.6.15`。每次生成新的二进制包至少递增补丁版本，例如 `1.6.14`、`1.6.15`；
 仅修改文档且不重新发布二进制时不必递增版本。
 
 ## 平台状态
@@ -48,6 +48,14 @@
 回退结果不带匹配产物名）。回退也失败时只提示“接口暂时限流，请稍后再试”，
 不展示裸状态码。API 返回 404 视为无 Release（空状态）。确实没有符合条件的
 稳定版本时，工具页显示“暂无适用于本平台的稳定应用 Release”。
+
+应用内下载安装（仅 Android/Windows，iOS 无自更新）：工具页可下载本平台产物，
+下载地址只接受 GitHub 官方产物域名；下载前必须先取得可验证的 SHA-256，
+来源为 GitHub 产物 `digest` 或 Release 中的 `SHA256SUMS` 清单，下载后逐字节校验，
+不匹配或无校验来源一律拒绝（不静默安装：Android 交系统安装程序并由其校验同签名，
+Windows 启动安装程序后由系统/UAC 决定；安装包目前未做代码签名，Windows 可能提示
+未知发布者）。因此每个正式 Release 必须为 Android/Windows 产物附带
+`SHA256SUMS`（格式 `<sha256>  <文件名>`），或确认上传产物带有 GitHub `digest`。
 
 ## 发布前检查
 
@@ -86,7 +94,7 @@ flutter build apk --release --no-pub
 ```powershell
 Copy-Item `
   -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' `
-  -Destination 'dist\Cipherbook-1.6.14-android.apk' `
+  -Destination 'dist\Cipherbook-1.6.15-android.apk' `
   -Force
 ```
 
@@ -94,7 +102,7 @@ Copy-Item `
 
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
-& $adb install -r 'dist\Cipherbook-1.6.14-android.apk'
+& $adb install -r 'dist\Cipherbook-1.6.15-android.apk'
 & $adb shell dumpsys package com.example.cipherbook |
   Select-String -Pattern 'versionName=|versionCode='
 ```
@@ -114,7 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\windows\build_inst
 打包脚本会验证 EXE 的 `FileVersion` 与 `pubspec.yaml` 一致。当前产物：
 
 ```text
-dist\Cipherbook-1.6.14-windows-setup.exe
+dist\Cipherbook-1.6.15-windows-setup.exe
 ```
 
 安装器行为：
@@ -128,13 +136,13 @@ dist\Cipherbook-1.6.14-windows-setup.exe
 
 ```powershell
 Get-Item `
-  'dist\Cipherbook-1.6.14-android.apk', `
-  'dist\Cipherbook-1.6.14-windows-setup.exe' |
+  'dist\Cipherbook-1.6.15-android.apk', `
+  'dist\Cipherbook-1.6.15-windows-setup.exe' |
   Select-Object FullName, Length, LastWriteTime
 
 Get-FileHash -Algorithm SHA256 `
-  'dist\Cipherbook-1.6.14-android.apk', `
-  'dist\Cipherbook-1.6.14-windows-setup.exe'
+  'dist\Cipherbook-1.6.15-android.apk', `
+  'dist\Cipherbook-1.6.15-windows-setup.exe'
 ```
 
 ## Git 提交与推送
@@ -144,7 +152,7 @@ git status --short
 git diff --check
 git diff
 git add -A
-git commit -m "Release 1.6.14"
+git commit -m "Release 1.6.15"
 git push -u origin frontend-v2
 ```
 

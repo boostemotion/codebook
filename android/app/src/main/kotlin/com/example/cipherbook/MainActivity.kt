@@ -1,15 +1,21 @@
 package com.example.cipherbook
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.UserNotAuthenticatedException
 import android.security.keystore.KeyProperties
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -36,10 +42,13 @@ class MainActivity : FlutterFragmentActivity() {
         const val CHANNEL_NAME = "dev.codex.cipherbook/device_key_store"
         const val LAN_NETWORK_CHANNEL_NAME = "dev.codex.cipherbook/lan_network"
         const val DEVICE_IDENTITY_CHANNEL_NAME = "dev.codex.cipherbook/device_identity"
+        const val APP_UPDATE_CHANNEL_NAME = "dev.codex.cipherbook/app_update"
         const val LEGACY_KEY_ALIAS = "cipherbook_quick_unlock_key"
         const val KEY_ALIAS_A = "cipherbook_quick_unlock_key_a"
         const val KEY_ALIAS_B = "cipherbook_quick_unlock_key_b"
         const val CACHE_FILE_NAME = "quick_unlock.keystore"
+        const val QUICK_UNLOCK_PREFS = "cipherbook_quick_unlock"
+        const val KEY_ALLOW_WEAK_BIOMETRIC = "allow_weak_biometric"
         const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
     }
@@ -61,6 +70,12 @@ class MainActivity : FlutterFragmentActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isSupported" -> result.success(isQuickUnlockSupported())
+                "biometricCapability" -> result.success(biometricCapability())
+                "setWeakBiometricAllowed" -> {
+                    val allowed = call.arguments as? Boolean ?: false
+                    setWeakBiometricAllowed(allowed)
+                    result.success(null)
+                }
                 "hasWrappedDekCache" -> result.success(hasValidQuickUnlockCache())
                 "storeWrappedDek" -> {
                     val bytes = call.arguments as? ByteArray
@@ -106,6 +121,58 @@ class MainActivity : FlutterFragmentActivity() {
                 "getName" -> result.success(resolveDeviceName())
                 else -> result.notImplemented()
             }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_UPDATE_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installApk" -> {
+                    val path = call.arguments as? String
+                    if (path.isNullOrEmpty()) {
+                        result.error("invalid_file", "Expected an APK path.", null)
+                    } else {
+                        installApk(path, result)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    // Hands a Dart-verified (SHA-256) APK to the system package installer.
+    // The archive's package name must match this app; the system installer
+    // additionally enforces the same-signature rule for replacement installs
+    // and asks the user to confirm, so nothing is installed silently.
+    private fun installApk(path: String, result: MethodChannel.Result) {
+        val file = File(path)
+        if (!file.isFile) {
+            result.error("invalid_file", "APK file does not exist.", null)
+            return
+        }
+        val packageInfo = runCatching {
+            packageManager.getPackageArchiveInfo(path, 0)
+        }.getOrNull()
+        if (packageInfo == null || packageInfo.packageName != packageName) {
+            result.error("invalid_package", "APK is not a valid Cipherbook package.", null)
+            return
+        }
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            result.error("invalid_file", "APK is outside the shared update directory.", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+            result.success(null)
+        } catch (error: ActivityNotFoundException) {
+            result.error("no_installer", "No package installer is available.", null)
         }
     }
 
@@ -185,13 +252,59 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun isWeakBiometricAllowed(): Boolean =
+        getSharedPreferences(QUICK_UNLOCK_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ALLOW_WEAK_BIOMETRIC, false)
+
+    // Flipping the opt-in changes the authenticator class every key and
+    // prompt must use, so it cleanly discards keys/cache instead of
+    // leaving a half-configured mix (e.g. strong keys with weak prompts).
+    private fun setWeakBiometricAllowed(allowed: Boolean) {
+        val previous = isWeakBiometricAllowed()
+        getSharedPreferences(QUICK_UNLOCK_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ALLOW_WEAK_BIOMETRIC, allowed)
+            .commit()
+        if (previous != allowed) {
+            clearQuickUnlock()
+        }
+    }
+
+    private fun biometricCapability(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return "none"
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            val legacy = BiometricManager.from(this).canAuthenticate()
+            return if (legacy == BiometricManager.BIOMETRIC_SUCCESS) "strong" else "none"
+        }
+        val manager = BiometricManager.from(this)
+        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS) {
+            return "strong"
+        }
+        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            BiometricManager.BIOMETRIC_SUCCESS) {
+            return "weak"
+        }
+        return "none"
+    }
+
+    private fun effectiveAuthenticators(): Int =
+        if (isWeakBiometricAllowed()) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
+
     private fun isQuickUnlockSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return false
         }
         val manager = BiometricManager.from(this)
         val canAuthenticate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            manager.canAuthenticate(effectiveAuthenticators())
         } else {
             @Suppress("DEPRECATION")
             manager.canAuthenticate()
@@ -199,12 +312,19 @@ class MainActivity : FlutterFragmentActivity() {
         return canAuthenticate == BiometricManager.BIOMETRIC_SUCCESS
     }
 
+    private fun unsupportedQuickUnlockCode(): String =
+        if (biometricCapability() == "weak" && !isWeakBiometricAllowed()) {
+            "weak_not_allowed"
+        } else {
+            "biometric_unavailable"
+        }
+
     private fun authenticateAndStoreWrappedDek(
         bytes: ByteArray,
         result: MethodChannel.Result,
     ) {
         if (!isQuickUnlockSupported()) {
-            result.error("store_failed", "Biometric auth is unavailable.", null)
+            result.error(unsupportedQuickUnlockCode(), "Biometric auth is unavailable.", null)
             return
         }
         if (quickUnlockStoreInProgress || quickUnlockReadInProgress) {
@@ -239,7 +359,18 @@ class MainActivity : FlutterFragmentActivity() {
                         return
                     }
                     clearStagingQuickUnlock(stagingAlias)
-                    result.error("store_failed", "Biometric authentication canceled.", null)
+                    val code = when (errorCode) {
+                        BiometricPrompt.ERROR_LOCKOUT,
+                        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "biometric_lockout"
+                        BiometricPrompt.ERROR_USER_CANCELED,
+                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                        BiometricPrompt.ERROR_CANCELED -> "biometric_canceled"
+                        BiometricPrompt.ERROR_HW_UNAVAILABLE,
+                        BiometricPrompt.ERROR_NO_BIOMETRICS,
+                        BiometricPrompt.ERROR_HW_NOT_PRESENT -> "biometric_unavailable"
+                        else -> "store_failed"
+                    }
+                    result.error(code, "Biometric authentication failed.", null)
                 }
 
                 override fun onAuthenticationFailed() {
@@ -302,7 +433,7 @@ class MainActivity : FlutterFragmentActivity() {
             prompt.authenticate(
                 buildPromptInfo(
                     title = "开启快速解锁",
-                    subtitle = "请验证指纹以保存快速解锁密钥",
+                    subtitle = "请验证指纹或面容以保存快速解锁密钥",
                 ),
                 BiometricPrompt.CryptoObject(cipher),
             )
@@ -333,7 +464,7 @@ class MainActivity : FlutterFragmentActivity() {
             result.success(null)
             return
         }
-        val cipher = runCatching {
+        val cipherResult = runCatching {
             Cipher.getInstance(CIPHER_TRANSFORMATION).apply {
                 init(
                     Cipher.DECRYPT_MODE,
@@ -341,7 +472,14 @@ class MainActivity : FlutterFragmentActivity() {
                     GCMParameterSpec(GCM_TAG_BITS, cache.iv),
                 )
             }
-        }.getOrNull() ?: run {
+        }
+        val cipher = cipherResult.getOrNull()
+        if (cipher == null) {
+            if (cipherResult.exceptionOrNull() is KeyPermanentlyInvalidatedException) {
+                // Enrollment changed: the key can never work again. Drop
+                // the stale cache so the UI shows a clean re-enable path.
+                clearQuickUnlock()
+            }
             result.success(null)
             return
         }
@@ -355,8 +493,20 @@ class MainActivity : FlutterFragmentActivity() {
                 mainExecutor(),
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        if (finishQuickUnlockRead(operationGeneration)) {
-                            result.success(null)
+                        if (!finishQuickUnlockRead(operationGeneration)) {
+                            return
+                        }
+                        when (errorCode) {
+                            BiometricPrompt.ERROR_LOCKOUT,
+                            BiometricPrompt.ERROR_LOCKOUT_PERMANENT ->
+                                result.error("biometric_lockout", "Biometric locked out.", null)
+                            BiometricPrompt.ERROR_HW_UNAVAILABLE,
+                            BiometricPrompt.ERROR_NO_BIOMETRICS,
+                            BiometricPrompt.ERROR_HW_NOT_PRESENT ->
+                                result.error("biometric_unavailable", "Biometric unavailable.", null)
+                            // Cancel / negative button keep the existing
+                            // null-result contract (password fallback).
+                            else -> result.success(null)
                         }
                     }
 
@@ -390,7 +540,7 @@ class MainActivity : FlutterFragmentActivity() {
             prompt.authenticate(
                 buildPromptInfo(
                     title = "快速解锁",
-                    subtitle = "请验证指纹以解锁密码库",
+                    subtitle = "请验证指纹或面容以解锁密码库",
                 ),
                 BiometricPrompt.CryptoObject(cipher),
             )
@@ -408,7 +558,7 @@ class MainActivity : FlutterFragmentActivity() {
             .setNegativeButtonText("取消")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            promptInfoBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            promptInfoBuilder.setAllowedAuthenticators(effectiveAuthenticators())
         }
         return promptInfoBuilder.build()
     }
@@ -494,9 +644,31 @@ class MainActivity : FlutterFragmentActivity() {
         backupFile.delete()
     }
 
+    // Probes that the cached key can still initialize a decrypt cipher.
+    // Initialization shows no prompt (auth happens at prompt time), so
+    // this is safe at launch; a permanently invalidated key (enrollment
+    // changed) clears the stale cache instead of reporting "enabled".
     private fun hasValidQuickUnlockCache(): Boolean {
         val cache = readQuickUnlockCache() ?: return false
-        return hasSecretKey(cache.alias)
+        val secretKey = getSecretKey(cache.alias) ?: return false
+        return try {
+            Cipher.getInstance(CIPHER_TRANSFORMATION).apply {
+                init(
+                    Cipher.DECRYPT_MODE,
+                    secretKey,
+                    GCMParameterSpec(GCM_TAG_BITS, cache.iv),
+                )
+            }
+            true
+        } catch (error: KeyPermanentlyInvalidatedException) {
+            clearQuickUnlock()
+            false
+        } catch (error: UserNotAuthenticatedException) {
+            // Key is alive; it simply has not been authenticated yet.
+            true
+        } catch (error: Exception) {
+            false
+        }
     }
 
     private fun readQuickUnlockCache(): QuickUnlockCache? {
@@ -571,7 +743,13 @@ class MainActivity : FlutterFragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             specBuilder.setUserAuthenticationParameters(
                 0,
-                KeyProperties.AUTH_BIOMETRIC_STRONG,
+                if (isWeakBiometricAllowed()) {
+                    // No KeyProperties.AUTH_BIOMETRIC_WEAK exists; the
+                    // weak authenticator mask is BIOMETRIC_WEAK (255).
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK
+                } else {
+                    KeyProperties.AUTH_BIOMETRIC_STRONG
+                },
             )
         } else {
             @Suppress("DEPRECATION")

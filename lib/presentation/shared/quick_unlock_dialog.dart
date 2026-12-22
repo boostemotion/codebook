@@ -47,7 +47,11 @@ class _QuickUnlockSettingsDialogState
 
   bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
-  String get _authName => _isIos ? '面容识别' : '系统认证';
+  String get _authName => _isIos
+      ? '面容识别'
+      : defaultTargetPlatform == TargetPlatform.android
+      ? '指纹或面容'
+      : '系统认证';
 
   Future<void> _enable() async {
     if (_busy) {
@@ -85,6 +89,26 @@ class _QuickUnlockSettingsDialogState
       _error = null;
     });
     final result = await widget.controller.disableQuickUnlock();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = result.succeeded ? null : _quickUnlockErrorMessage(result.error);
+    });
+  }
+
+  Future<void> _setWeakBiometric(bool value) async {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final result = await widget.controller.setAllowWeakBiometricQuickUnlock(
+      value,
+    );
     if (!mounted) {
       return;
     }
@@ -135,13 +159,16 @@ class _QuickUnlockSettingsDialogState
           builder: (context, _) {
             final supported = controller.quickUnlockSupported;
             final enabled = controller.quickUnlockEnabled;
+            final weakOnly = controller.quickUnlockCapability == 'weak';
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   !supported
-                      ? '当前设备不支持$_authName快速解锁。'
+                      ? weakOnly
+                            ? '当前设备仅支持弱级人脸识别。'
+                            : '当前设备不支持$_authName快速解锁。'
                       : enabled
                       ? '已开启。锁定后可使用$_authName快速解锁。'
                       : '尚未开启。开启后可使用$_authName快速解锁，'
@@ -150,7 +177,7 @@ class _QuickUnlockSettingsDialogState
                       .of(context)
                       .copyWith(color: context.colorScheme.onSurfaceVariant),
                 ),
-                if (!supported) ...[
+                if (!supported && !weakOnly) ...[
                   const SizedBox(height: CipherbookVisualTokens.space8),
                   Text(
                     _isIos
@@ -163,6 +190,39 @@ class _QuickUnlockSettingsDialogState
                               '在系统设置中录入指纹后可再次尝试开启。'
                         : '主密码解锁不受影响，可继续使用主密码。',
                     key: const ValueKey('prism-quick-unlock-unsupported'),
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: context.colorScheme.onSurfaceVariant),
+                  ),
+                ],
+                if (weakOnly) ...[
+                  const SizedBox(height: CipherbookVisualTokens.space12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '允许弱级人脸快速解锁（安全性较低）',
+                          style: AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                      ),
+                      Switch(
+                        key: const ValueKey('prism-quick-unlock-allow-weak'),
+                        value: controller.weakBiometricQuickUnlockAllowed,
+                        semanticLabel: '允许弱级人脸快速解锁',
+                        onChanged: _busy
+                            ? null
+                            : (value) => unawaited(_setWeakBiometric(value)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CipherbookVisualTokens.space4),
+                  Text(
+                    '平台将人脸识别归类为弱级，更容易被照片或视频欺骗，'
+                    '安全性低于强生物识别。仅在接受这一风险时开启；'
+                    '主密码始终可用，关闭此项会停用本次快速解锁设置。',
                     style: AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: context.colorScheme.onSurfaceVariant),
