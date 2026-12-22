@@ -277,16 +277,31 @@ class MainActivity : FlutterFragmentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             @Suppress("DEPRECATION")
             val legacy = BiometricManager.from(this).canAuthenticate()
-            return if (legacy == BiometricManager.BIOMETRIC_SUCCESS) "strong" else "none"
+            return when (legacy) {
+                BiometricManager.BIOMETRIC_SUCCESS -> "strong"
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "not_enrolled"
+                else -> "none"
+            }
         }
         val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-            BiometricManager.BIOMETRIC_SUCCESS) {
+        val strongResult = manager.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG,
+        )
+        if (strongResult == BiometricManager.BIOMETRIC_SUCCESS) {
             return "strong"
         }
-        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            BiometricManager.BIOMETRIC_SUCCESS) {
+        val weakResult = manager.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK,
+        )
+        if (weakResult == BiometricManager.BIOMETRIC_SUCCESS) {
             return "weak"
+        }
+        // Hardware is present but nothing is enrolled: distinct from
+        // "no biometric hardware", so the UI can say so truthfully
+        // instead of a blanket unsupported label.
+        if (strongResult == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
+            weakResult == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
+            return "not_enrolled"
         }
         return "none"
     }

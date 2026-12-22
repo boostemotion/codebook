@@ -243,7 +243,7 @@ void main() {
 
     await tester.tap(find.byKey(_toolsQuickUnlockKey));
     await tester.pumpAndSettle();
-    expect(find.textContaining('强生物识别'), findsWidgets);
+    expect(find.textContaining('没有可用的生物识别'), findsWidgets);
     expect(find.byKey(_enableKey), findsNothing);
 
     await tester.tap(find.text('关闭'));

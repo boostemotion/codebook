@@ -108,7 +108,7 @@ build\app\outputs\flutter-apk\app-release.apk
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
 & $adb devices -l
-& $adb install -r dist\Cipherbook-1.6.15-android.apk
+& $adb install -r dist\Cipherbook-1.6.16-android.apk
 & $adb shell monkey -p com.example.cipherbook -c android.intent.category.LAUNCHER 1
 ```
 

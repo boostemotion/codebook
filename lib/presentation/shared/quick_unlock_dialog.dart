@@ -160,6 +160,8 @@ class _QuickUnlockSettingsDialogState
             final supported = controller.quickUnlockSupported;
             final enabled = controller.quickUnlockEnabled;
             final weakOnly = controller.quickUnlockCapability == 'weak';
+            final notEnrolled =
+                controller.quickUnlockCapability == 'not_enrolled';
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -168,6 +170,8 @@ class _QuickUnlockSettingsDialogState
                   !supported
                       ? weakOnly
                             ? '当前设备仅支持弱级人脸识别。'
+                            : notEnrolled
+                            ? '尚未录入指纹或面容。'
                             : '当前设备不支持$_authName快速解锁。'
                       : enabled
                       ? '已开启。锁定后可使用$_authName快速解锁。'
@@ -185,9 +189,12 @@ class _QuickUnlockSettingsDialogState
                               '主密码解锁不受影响，可继续使用主密码；'
                               '在系统设置中录入面容后可再次尝试开启。'
                         : defaultTargetPlatform == TargetPlatform.android
-                        ? '当前设备未录入强生物识别（如指纹）或系统不支持强生物识别认证。'
-                              '主密码解锁不受影响，可继续使用主密码；'
-                              '在系统设置中录入指纹后可再次尝试开启。'
+                        ? notEnrolled
+                              ? '设备支持生物识别，但尚未录入指纹或面容。'
+                                    '请先在系统设置中录入指纹或面容，再尝试开启快速解锁。'
+                                    '主密码解锁不受影响。'
+                              : '当前设备没有可用的生物识别认证。'
+                                    '主密码解锁不受影响，可继续使用主密码。'
                         : '主密码解锁不受影响，可继续使用主密码。',
                     key: const ValueKey('prism-quick-unlock-unsupported'),
                     style: AppTextStyle.footnote

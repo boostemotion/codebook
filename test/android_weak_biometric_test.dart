@@ -69,6 +69,17 @@ void main() {
       },
     );
 
+    test('not-enrolled hardware is distinct from unsupported', () async {
+      final store = _FakeWeakCapableStore(capability: 'not_enrolled');
+      final controller = _buildController(store: store);
+      addTearDown(controller.dispose);
+      await controller.bootstrap();
+
+      expect(controller.quickUnlockCapability, 'not_enrolled');
+      expect(controller.quickUnlockSupported, isFalse);
+      expect(store.setWeakCalls, isEmpty);
+    });
+
     test('strong capability keeps the strong-only default path', () async {
       final store = _FakeWeakCapableStore(capability: 'strong');
       final controller = _buildController(store: store);
@@ -169,6 +180,15 @@ void main() {
       );
     });
 
+    test('capability passes through not_enrolled', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            return 'not_enrolled';
+          });
+
+      expect(await store.biometricCapability(), 'not_enrolled');
+    });
+
     test(
       'capability falls back to isSupported without a native channel',
       () async {
@@ -234,6 +254,49 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('prism-quick-unlock-enable')));
     await tester.pumpAndSettle();
     expect(controller.quickUnlockEnabled, isTrue);
+
+    await controller.lock();
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Android not-enrolled state is labeled truthfully', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+
+    final store = _FakeWeakCapableStore(capability: 'not_enrolled');
+    final controller = _buildController(store: store);
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('尚未录入指纹或面容'), findsOneWidget);
+    expect(find.text('当前设备不支持'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('prism-tools-quick-unlock')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('尚未录入指纹或面容'), findsWidgets);
+    expect(find.textContaining('设备支持生物识别'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-quick-unlock-enable')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('prism-quick-unlock-allow-weak')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
 
     await controller.lock();
     debugDefaultTargetPlatformOverride = null;
