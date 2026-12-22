@@ -157,6 +157,10 @@ class _QuickUnlockSettingsDialogState
                         ? '常见原因是未在系统设置中录入面容或当前系统不支持。'
                               '主密码解锁不受影响，可继续使用主密码；'
                               '在系统设置中录入面容后可再次尝试开启。'
+                        : defaultTargetPlatform == TargetPlatform.android
+                        ? '当前设备未录入强生物识别（如指纹）或系统不支持强生物识别认证。'
+                              '主密码解锁不受影响，可继续使用主密码；'
+                              '在系统设置中录入指纹后可再次尝试开启。'
                         : '主密码解锁不受影响，可继续使用主密码。',
                     key: const ValueKey('prism-quick-unlock-unsupported'),
                     style: AppTextStyle.footnote

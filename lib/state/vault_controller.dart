@@ -1133,17 +1133,57 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  Future<VaultOperationResult> revokeRemoteDevice(String deviceId) {
+  /// Removes a paired remote device. The caller must supply the current
+  /// vault master password; it is verified against the unlocked session
+  /// KEK (via the same KDF derivation used at unlock) before any remote
+  /// revocation request is made. Wrong password or cancel (handled by
+  /// the UI never calling this) leaves device state untouched. The
+  /// password is never logged or persisted.
+  Future<VaultOperationResult> revokeRemoteDevice({
+    required String deviceId,
+    required String password,
+  }) {
     return _runOperation(() async {
       _ensureUnlocked();
       final remoteSyncService = _requireRemoteSyncService();
       final account = _requireRemoteAccount();
+      final generation = _sessionGeneration;
+      await _verifyCurrentMasterPassword(password);
+      _ensureSessionCurrent(generation);
       await remoteSyncService.revokeDevice(
         account: account,
         deviceId: deviceId,
       );
       _message = '已移除配对设备。';
     }, setRemoteError: true);
+  }
+
+  Future<void> _verifyCurrentMasterPassword(String password) async {
+    _requirePassword(password, fieldName: '主密码');
+    final document = _document;
+    if (document == null) {
+      throw StateError('本地密码库不存在。');
+    }
+    final sessionKek = _requireSessionKek();
+    final derived = await _cryptoService.deriveKekBytes(password, document.kdf);
+    try {
+      if (!_constantTimeBytesEqual(derived, sessionKek)) {
+        throw StateError('主密码不正确，无法移除设备。');
+      }
+    } finally {
+      derived.fillRange(0, derived.length, 0);
+    }
+  }
+
+  static bool _constantTimeBytesEqual(Uint8List a, Uint8List b) {
+    var diff = a.length ^ b.length;
+    final length = a.length > b.length ? a.length : b.length;
+    for (var i = 0; i < length; i++) {
+      final av = i < a.length ? a[i] : 0;
+      final bv = i < b.length ? b[i] : 0;
+      diff |= av ^ bv;
+    }
+    return diff == 0;
   }
 
   Future<void> _receiveLanMerge(Uint8List bytes) async {

@@ -176,7 +176,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Android scoping: no Face ID prompt or tools dialog', (
+  testWidgets('Android: quick-unlock settings reachable, no Face ID labels', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -200,9 +200,54 @@ void main() {
     expect(find.text('快速解锁'), findsOneWidget);
     expect(find.text('面容识别快速解锁'), findsNothing);
 
+    // The card must be tappable even though quick unlock is not enabled
+    // yet; the dialog uses generic system-auth labels on Android.
     await tester.tap(find.byKey(_toolsQuickUnlockKey));
     await tester.pumpAndSettle();
+    expect(find.byKey(_dialogKey), findsOneWidget);
+    expect(find.textContaining('面容识别'), findsNothing);
+
+    await tester.tap(find.byKey(_enableKey));
+    await tester.pumpAndSettle();
+    expect(controller.quickUnlockEnabled, isTrue);
+    expect(find.byKey(_coldStartKey), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
     expect(find.byKey(_dialogKey), findsNothing);
+
+    await controller.lock();
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Android unsupported shows the concrete biometric reason', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+
+    final store = _FakeDeviceKeyStore(supported: false);
+    final controller = _buildController(deviceKeyStore: store);
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具').last);
+    await tester.pumpAndSettle();
+    expect(find.text('当前设备不支持'), findsOneWidget);
+
+    await tester.tap(find.byKey(_toolsQuickUnlockKey));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('强生物识别'), findsWidgets);
+    expect(find.byKey(_enableKey), findsNothing);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
 
     await controller.lock();
     debugDefaultTargetPlatformOverride = null;

@@ -130,8 +130,20 @@ void main() {
       final androidDevice = devices!.singleWhere(
         (device) => device.name == 'Android',
       );
+      // Wrong master password must not revoke anything.
+      final wrongPasswordAttempt = await windows.revokeRemoteDevice(
+        deviceId: androidDevice.id,
+        password: 'wrong-password',
+      );
+      expect(wrongPasswordAttempt.succeeded, isFalse);
+      expect(windows.remoteSyncError, contains('主密码不正确'));
+      expect(await windows.listRemoteDevices(), hasLength(2));
+
       expect(
-        (await windows.revokeRemoteDevice(androidDevice.id)).succeeded,
+        (await windows.revokeRemoteDevice(
+          deviceId: androidDevice.id,
+          password: 'shared-password',
+        )).succeeded,
         isTrue,
       );
       final localTitles = android.vaultData.activeItems

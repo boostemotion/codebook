@@ -53,11 +53,16 @@ class CipherbookToolsPage extends ConsumerWidget {
                                       ? '已开启'
                                       : '设备支持，尚未开启'
                                 : '当前设备不支持',
-                            // The enable/disable/cold-start settings dialog
-                            // is iOS-only for now; other platforms keep the
-                            // existing status-only card.
+                            // Enable/disable/cold-start settings are
+                            // reachable on iOS (Face ID) and Android
+                            // (strong biometrics); unsupported devices get
+                            // the dialog's concrete explanation instead of
+                            // a dead card. Other platforms keep the
+                            // status-only card.
                             onPressed:
-                                defaultTargetPlatform == TargetPlatform.iOS
+                                defaultTargetPlatform == TargetPlatform.iOS ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.android
                                 ? () => unawaited(
                                     showQuickUnlockSettingsDialog(
                                       context,

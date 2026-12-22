@@ -1120,10 +1120,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('移除已配对设备？'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('prism-paired-device-remove-password')),
+      'master-pass',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey('prism-paired-device-remove-confirm')),
     );
     await tester.pumpAndSettle();
+    expect(controller.revokePasswords, ['master-pass']);
 
     expect(controller.removedDeviceIds, ['device_phone']);
     expect(find.text('Android 手机'), findsNothing);
@@ -1133,6 +1139,64 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+
+    await controller.lock();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('remote devices dialog requires the master password to revoke', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+
+    final controller = _ConfiguredRemoteSyncController();
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备同步').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('prism-remote-sync-devices')));
+    await tester.pumpAndSettle();
+    expect(find.text('Android 手机'), findsWidgets);
+
+    // Cancel aborts before any revocation call.
+    final dialogRemove = find.descendant(
+      of: find.byKey(const ValueKey('prism-remote-devices-dialog')),
+      matching: find.text('移除'),
+    );
+    await tester.ensureVisible(dialogRemove);
+    await tester.pumpAndSettle();
+    await tester.tap(dialogRemove);
+    await tester.pumpAndSettle();
+    expect(find.text('移除已配对设备？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.removedDeviceIds, isEmpty);
+    expect(controller.revokePasswords, isEmpty);
+
+    // Wrong password is rejected and the device stays listed.
+    await tester.ensureVisible(dialogRemove);
+    await tester.pumpAndSettle();
+    await tester.tap(dialogRemove);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('prism-paired-device-remove-password')),
+      'wrong-password',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('prism-paired-device-remove-confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.removedDeviceIds, isEmpty);
+    expect(controller.revokePasswords, ['wrong-password']);
+    expect(find.textContaining('主密码不正确'), findsOneWidget);
 
     await controller.lock();
     await tester.pumpAndSettle();
@@ -2933,8 +2997,17 @@ class _ConfiguredRemoteSyncController extends VaultController {
     return List<RemoteSyncDevice>.of(_pairedDevices);
   }
 
+  final List<String> revokePasswords = [];
+
   @override
-  Future<VaultOperationResult> revokeRemoteDevice(String deviceId) async {
+  Future<VaultOperationResult> revokeRemoteDevice({
+    required String deviceId,
+    required String password,
+  }) async {
+    revokePasswords.add(password);
+    if (password != 'master-pass') {
+      return const VaultOperationResult(error: '主密码不正确，无法移除设备。');
+    }
     if (deviceId == 'device_test') {
       return const VaultOperationResult(error: '不能移除当前设备。');
     }

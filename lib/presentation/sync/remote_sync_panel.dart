@@ -429,6 +429,111 @@ class _RemoteSyncActions extends StatelessWidget {
   }
 }
 
+/// Asks for the vault master password before a paired device is removed.
+/// Returns the entered password (never logged or persisted here; the
+/// controller verifies it against the unlocked session and calls the
+/// remote revoke only on success), or null when cancelled.
+Future<String?> _promptPasswordToRemoveDevice(
+  BuildContext context,
+  RemoteSyncDevice device,
+) {
+  return showFloatingDialog<String>(
+    context: context,
+    child: _RemoveDevicePasswordDialog(device: device),
+  );
+}
+
+class _RemoveDevicePasswordDialog extends StatefulWidget {
+  const _RemoveDevicePasswordDialog({required this.device});
+
+  final RemoteSyncDevice device;
+
+  @override
+  State<_RemoveDevicePasswordDialog> createState() =>
+      _RemoveDevicePasswordDialogState();
+}
+
+class _RemoveDevicePasswordDialogState
+    extends State<_RemoveDevicePasswordDialog> {
+  final _passwordController = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_passwordController.text.isEmpty) {
+      setState(() {
+        _error = '请输入主密码。';
+      });
+      return;
+    }
+    Navigator.of(context).pop(_passwordController.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    return AlertDialog(
+      key: ValueKey('prism-paired-device-remove-dialog-${device.id}'),
+      title: '移除已配对设备？',
+      hasFields: true,
+      destructive: false,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('prism-paired-device-remove-confirm'),
+          style: const ButtonStyle(
+            backgroundColor: WidgetStatePropertyAll(
+              CipherbookVisualTokens.danger,
+            ),
+            foregroundColor: WidgetStatePropertyAll(
+              CipherbookVisualTokens.textPrimary,
+            ),
+          ),
+          onPressed: _submit,
+          child: const Text('移除'),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '“${device.name}”将失去同步权限，需要重新配对才能连接。'
+            '移除前需要输入当前密码库主密码验证身份。',
+          ),
+          const SizedBox(height: CipherbookVisualTokens.space12),
+          TextField(
+            key: const ValueKey('prism-paired-device-remove-password'),
+            controller: _passwordController,
+            obscureText: true,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(hintText: '主密码'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: CipherbookVisualTokens.space8),
+            Text(
+              _error!,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: CipherbookVisualTokens.danger),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class CipherbookPairedDevicesPanel extends StatefulWidget {
   const CipherbookPairedDevicesPanel({
     super.key,
@@ -574,34 +679,8 @@ class _CipherbookPairedDevicesPanelState
     if (_removingId != null) {
       return;
     }
-    final confirmed = await showFloatingDialog<bool>(
-      context: context,
-      child: AlertDialog(
-        key: ValueKey('prism-paired-device-remove-dialog-${device.id}'),
-        title: '移除已配对设备？',
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('prism-paired-device-remove-confirm'),
-            style: const ButtonStyle(
-              backgroundColor: WidgetStatePropertyAll(
-                CipherbookVisualTokens.danger,
-              ),
-              foregroundColor: WidgetStatePropertyAll(
-                CipherbookVisualTokens.textPrimary,
-              ),
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('移除'),
-          ),
-        ],
-        child: Text('“${device.name}”将失去同步权限，需要重新配对才能连接。'),
-      ),
-    );
-    if (!mounted || confirmed != true) {
+    final password = await _promptPasswordToRemoveDevice(context, device);
+    if (!mounted || password == null) {
       return;
     }
 
@@ -610,7 +689,10 @@ class _CipherbookPairedDevicesPanelState
       _error = null;
       _notice = null;
     });
-    final result = await widget.controller.revokeRemoteDevice(device.id);
+    final result = await widget.controller.revokeRemoteDevice(
+      deviceId: device.id,
+      password: password,
+    );
     if (!mounted) {
       return;
     }
@@ -1766,11 +1848,18 @@ class _RemoteDevicesDialogState extends State<_RemoteDevicesDialog> {
   }
 
   Future<void> _revoke(RemoteSyncDevice device) async {
+    final password = await _promptPasswordToRemoveDevice(context, device);
+    if (!mounted || password == null) {
+      return;
+    }
     setState(() {
       _revokingId = device.id;
       _error = null;
     });
-    final result = await widget.controller.revokeRemoteDevice(device.id);
+    final result = await widget.controller.revokeRemoteDevice(
+      deviceId: device.id,
+      password: password,
+    );
     if (!mounted) {
       return;
     }
