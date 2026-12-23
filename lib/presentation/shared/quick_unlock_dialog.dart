@@ -162,6 +162,8 @@ class _QuickUnlockSettingsDialogState
             final weakOnly = controller.quickUnlockCapability == 'weak';
             final notEnrolled =
                 controller.quickUnlockCapability == 'not_enrolled';
+            final unavailable =
+                controller.quickUnlockCapability == 'unavailable';
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -172,6 +174,8 @@ class _QuickUnlockSettingsDialogState
                             ? '当前设备仅支持弱级人脸识别。'
                             : notEnrolled
                             ? '尚未录入指纹或面容。'
+                            : unavailable
+                            ? '系统生物识别当前不可用。'
                             : '当前设备不支持$_authName快速解锁。'
                       : enabled
                       ? '已开启。锁定后可使用$_authName快速解锁。'
@@ -189,7 +193,10 @@ class _QuickUnlockSettingsDialogState
                               '主密码解锁不受影响，可继续使用主密码；'
                               '在系统设置中录入面容后可再次尝试开启。'
                         : defaultTargetPlatform == TargetPlatform.android
-                        ? notEnrolled
+                        ? unavailable
+                              ? '设备有指纹或面容硬件，但系统未把生物识别接口开放给第三方应用（系统返回不可用），无法用于快速解锁。'
+                                    '主密码解锁不受影响，不需要反复重试；系统更新后可再次检查。'
+                              : notEnrolled
                               ? '设备支持生物识别，但尚未录入指纹或面容。'
                                     '请先在系统设置中录入指纹或面容，再尝试开启快速解锁。'
                                     '主密码解锁不受影响。'

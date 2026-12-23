@@ -3,6 +3,8 @@ package com.example.cipherbook
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Log
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -280,7 +282,7 @@ class MainActivity : FlutterFragmentActivity() {
             return when (legacy) {
                 BiometricManager.BIOMETRIC_SUCCESS -> "strong"
                 BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "not_enrolled"
-                else -> "none"
+                else -> if (hasBiometricFeature()) "unavailable" else "none"
             }
         }
         val manager = BiometricManager.from(this)
@@ -303,8 +305,21 @@ class MainActivity : FlutterFragmentActivity() {
             weakResult == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
             return "not_enrolled"
         }
-        return "none"
+        // The platform reports face/fingerprint hardware (e.g. an OEM
+        // face sensor usable by system unlock) but BiometricManager will
+        // not authenticate third-party apps with it. That is neither
+        // "weak" (no usable prompt) nor "none" (hardware exists):
+        // surface it as unavailable so the UI explains the boundary.
+        Log.d(
+            "CipherbookBiometric",
+            "capability strong=$strongResult weak=$weakResult",
+        )
+        return if (hasBiometricFeature()) "unavailable" else "none"
     }
+
+    private fun hasBiometricFeature(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_FACE) ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
 
     private fun effectiveAuthenticators(): Int =
         if (isWeakBiometricAllowed()) {

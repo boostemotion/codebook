@@ -108,7 +108,7 @@ build\app\outputs\flutter-apk\app-release.apk
 ```powershell
 $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
 & $adb devices -l
-& $adb install -r dist\Cipherbook-1.6.16-android.apk
+& $adb install -r dist\Cipherbook-1.6.17-android.apk
 & $adb shell monkey -p com.example.cipherbook -c android.intent.category.LAUNCHER 1
 ```
 
@@ -116,7 +116,7 @@ $adb = 'D:\DevTools\android-sdk\platform-tools\adb.exe'
 
 ### 已验证限制
 
-- Android 快速解锁只接受强生物识别，不提供设备 PIN/图案回退。
+- Android 快速解锁默认只接受强生物识别，不提供设备 PIN/图案回退；仅支持弱级人脸的设备可在工具页显式开启低安全opt-in。个别 OEM（已在 Oplus 平板复现）系统面容识别未通过 `BiometricManager` 向第三方应用开放时，应用会显示“系统生物识别不可用”并保留主密码解锁，不做不安全的自研人脸识别。
 - `MainActivity` 设置了 `FLAG_SECURE`，因此 ADB 截图通常是黑的；这是预期安全行为。
 - 局域网同步依赖前台 Multicast Lock，锁屏、锁定或进入后台后会停止分享。
 

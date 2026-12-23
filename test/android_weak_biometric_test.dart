@@ -80,6 +80,17 @@ void main() {
       expect(store.setWeakCalls, isEmpty);
     });
 
+    test('unavailable hardware state is distinct from unsupported', () async {
+      final store = _FakeWeakCapableStore(capability: 'unavailable');
+      final controller = _buildController(store: store);
+      addTearDown(controller.dispose);
+      await controller.bootstrap();
+
+      expect(controller.quickUnlockCapability, 'unavailable');
+      expect(controller.quickUnlockSupported, isFalse);
+      expect(store.setWeakCalls, isEmpty);
+    });
+
     test('strong capability keeps the strong-only default path', () async {
       final store = _FakeWeakCapableStore(capability: 'strong');
       final controller = _buildController(store: store);
@@ -189,6 +200,15 @@ void main() {
       expect(await store.biometricCapability(), 'not_enrolled');
     });
 
+    test('capability passes through unavailable', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            return 'unavailable';
+          });
+
+      expect(await store.biometricCapability(), 'unavailable');
+    });
+
     test(
       'capability falls back to isSupported without a native channel',
       () async {
@@ -286,6 +306,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('尚未录入指纹或面容'), findsWidgets);
     expect(find.textContaining('设备支持生物识别'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('prism-quick-unlock-enable')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('prism-quick-unlock-allow-weak')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    await controller.lock();
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Android unavailable state explains the platform boundary', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+
+    final store = _FakeWeakCapableStore(capability: 'unavailable');
+    final controller = _buildController(store: store);
+    addTearDown(controller.dispose);
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+
+    await tester.pumpWidget(CipherbookPrismApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工具').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('系统生物识别不可用'), findsOneWidget);
+    expect(find.text('当前设备不支持'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('prism-tools-quick-unlock')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('系统生物识别当前不可用'), findsOneWidget);
+    expect(find.textContaining('未把生物识别接口开放给第三方应用'), findsOneWidget);
+    expect(find.textContaining('不需要反复重试'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('prism-quick-unlock-enable')),
       findsNothing,

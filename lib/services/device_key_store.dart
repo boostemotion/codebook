@@ -19,8 +19,10 @@ abstract class DeviceKeyStore {
 abstract interface class WeakBiometricCapableDeviceKeyStore
     implements DeviceKeyStore {
   /// `'strong'`, `'weak'`, `'not_enrolled'` (hardware present, no
-  /// biometric enrolled), or `'none'` per the platform authenticator
-  /// classification, independent of any user opt-in.
+  /// biometric enrolled), `'unavailable'` (hardware reported by the
+  /// platform but not authenticatable by third-party apps), or `'none'`
+  /// per the platform authenticator classification, independent of any
+  /// user opt-in.
   Future<String> biometricCapability();
 
   /// Aligns the native authenticator/key policy with the user opt-in.
@@ -96,6 +98,7 @@ class MethodChannelDeviceKeyStore
         'strong' => 'strong',
         'weak' => 'weak',
         'not_enrolled' => 'not_enrolled',
+        'unavailable' => 'unavailable',
         _ => 'none',
       };
     } on MissingPluginException {
