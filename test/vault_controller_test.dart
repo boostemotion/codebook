@@ -429,6 +429,44 @@ void main() {
     },
   );
 
+  test('unlock during lock LAN close is not wiped by the lock tail', () async {
+    final directories = <Directory>[];
+    addTearDown(() async {
+      for (final directory in directories) {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      }
+    });
+    final directory = await Directory.systemTemp.createTemp(
+      'cipherbook-all-sync-',
+    );
+    directories.add(directory);
+    final pairingStore = LanPairingStore(directory: directory);
+    final controller = _controller(
+      repository: _MemoryVaultRepository(),
+      pairingStore: pairingStore,
+      lanSyncService: LanSyncService(pairingStore: pairingStore),
+    );
+    await controller.bootstrap();
+    await controller.createVault('master-pass');
+    expect((await controller.startLanSyncShare()).succeeded, isTrue);
+    expect(controller.lanSyncHost, isNotNull);
+
+    // Start locking (LAN close is in flight), then immediately unlock:
+    // the fresh session must survive the earlier lock's tail.
+    final locking = controller.lock();
+    final unlockResult = await controller.unlock('master-pass');
+    await locking;
+
+    expect(unlockResult.succeeded, isTrue, reason: '${unlockResult.error}');
+    expect(controller.isUnlocked, isTrue);
+    expect(controller.vaultData, isNot(VaultData.empty()));
+
+    await controller.lock();
+    controller.dispose();
+  });
+
   test(
     'controlled Windows external UI ignores inactive but locks when hidden',
     () async {

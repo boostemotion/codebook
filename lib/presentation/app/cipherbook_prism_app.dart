@@ -43,9 +43,15 @@ class _CipherbookPrismAppState extends State<CipherbookPrismApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // System pickers and the biometric prompt temporarily own focus and
+    // can pause (not just inactivate) the activity; locking then would
+    // invalidate the in-flight external operation and tear down the
+    // presenting dialog route mid-animation.
     final pickerTemporarilyOwnsFocus =
-        state == AppLifecycleState.inactive &&
-        widget.controller.externalUiActive;
+        widget.controller.externalUiActive &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused);
     if (pickerTemporarilyOwnsFocus) {
       return;
     }

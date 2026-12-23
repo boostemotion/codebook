@@ -1855,13 +1855,19 @@ class VaultController extends ChangeNotifier {
       handleAppLifecycle(AppLifecycleState.paused);
 
   Future<void> lock() async {
+    // Clear session state synchronously, before any await. Previously the
+    // LAN host was closed first and the state was cleared afterwards: a
+    // quick unlock right after resuming the app (while the close was
+    // still in flight) produced a fresh session that the tail of this
+    // lock then wiped, leaving the user back at the lock screen despite
+    // a successful unlock — a timing-dependent resume race.
     _sessionGeneration++;
     _autoLockTimer?.cancel();
     _lanAutoSyncTimer?.cancel();
     _lanAutoSyncTimer = null;
     _lanAutoSyncInFlight = false;
     _lanAutoHostSuppressed = false;
-    await _lanSyncHost?.close();
+    final host = _lanSyncHost;
     _lanSyncHost = null;
     _isUnlocked = false;
     _vaultData = VaultData.empty();
@@ -1869,6 +1875,8 @@ class VaultController extends ChangeNotifier {
     _sessionKek = null;
     _clearRemoteSession();
     _message = '密码库已锁定。';
+    _notifyListeners();
+    await host?.close();
     await _clipboardService.clearIfOwned();
     _notifyListeners();
   }
@@ -2329,7 +2337,12 @@ class VaultController extends ChangeNotifier {
       return;
     }
     if (_quickUnlockEnabled || forceEnable) {
-      await _deviceKeyStore.storeWrappedDek(_sessionKek!);
+      // Storing requires a biometric prompt on Android: mark it as
+      // external UI so the lifecycle guard does not lock the vault (and
+      // pop routes) while the system prompt owns focus.
+      await _withExternalUi(
+        () => _deviceKeyStore.storeWrappedDek(_sessionKek!),
+      );
       _quickUnlockEnabled = true;
     }
   }
